@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Стол Poker Zero</title>
+<meta name="claude:search" content="Стол для игры в безлимитный холдем против ботов: один на один или за шестью местами, стеки по 100 больших блайндов. Можно устроить матч двух ботов и увидеть, кто сильнее, с доверительным интервалом. Сыгранные раздачи разбираются по шагам с открытыми картами и копируются в формате PHH. Сейчас играют простые спарринг-боты, место для Poker Zero готово.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Neucha&family=Sofia+Sans:wght@400..800&display=swap">
+<style>
+:root {
+  --page: #dbe4e0;
+  --sheet: #f4f7f5;
+  --line: #b3c2bc;
+  --ink: #1f302d;
+  --soft: #4c5f5a;
+  --cloth: #7b2d3b;
+  --cloth-deep: #64222f;
+  --wood: #cda571;
+  --wood-dark: #9b7443;
+  --chalk: #fdf4e6;
+  --card: #fffdf9;
+  --back: #2c5f63;
+  --focus: #1658a8;
+  --text: 'Sofia Sans', 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
+  --chalk-hand: 'Neucha', 'Comic Neue', 'Segoe Print', 'Trebuchet MS', cursive;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--page); color: var(--ink);
+  font: 400 17px/1.4 var(--text);
+  -webkit-text-size-adjust: 100%;
+  overflow: hidden;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; touch-action: manipulation; }
+button:disabled { cursor: default; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+h1, h2, h3, p { margin: 0; }
+h2 { font-size: 22px; line-height: 1.2; font-weight: 700; }
+h3 { font-size: 18px; font-weight: 700; }
+[hidden] { display: none !important; }
+.num { font-variant-numeric: tabular-nums; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- Каркас ---------- */
+.app { height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.tabs { display: flex; padding: 0 6px; border-bottom: 1px solid var(--line); background: var(--sheet); }
+.tabs button {
+  flex: 1; min-height: 46px; padding: 0 6px; border: 0; background: none; color: var(--soft);
+  font-weight: 600; border-bottom: 3px solid transparent; white-space: nowrap;
+}
+.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--cloth); }
+.tabs button:focus-visible { outline-offset: -3px; }
+.view { min-height: 0; }
+.play { height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.scroll { height: 100%; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.page { max-width: 720px; margin: 0 auto; padding: 18px 14px 32px; display: grid; gap: 18px; }
+
+.btn {
+  min-height: 46px; padding: 8px 16px; border-radius: 6px; border: 1.5px solid var(--ink);
+  background: var(--sheet); font-weight: 600;
+}
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn:disabled { opacity: .45; }
+.btn.main { background: var(--ink); color: #fff; }
+.btn.raise { background: var(--cloth); border-color: var(--cloth); color: #fff; }
+.btn.quiet { border-color: var(--line); }
+
+/* ---------- Стол ---------- */
+.stage { position: relative; min-height: 0; }
+.table { position: absolute; inset: 0; container-type: size; overflow: hidden; }
+.felt {
+  position: absolute; inset: 30px 26px 44px;
+  border-radius: min(42cqw, 34cqh); background: var(--cloth);
+  background-image:
+    repeating-linear-gradient(0deg, rgb(255 255 255 / .035) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgb(0 0 0 / .05) 0 1px, transparent 1px 3px);
+  box-shadow: 0 0 0 3px var(--cloth-deep), 0 0 0 13px var(--wood), 0 0 0 15px var(--wood-dark), 0 10px 0 13px var(--wood-dark);
+}
+.felt::after {
+  content: ''; position: absolute; inset: 18px; border-radius: inherit;
+  border: 2px solid var(--chalk); opacity: .3; filter: url(#chalk);
+}
+.corner { position: absolute; top: 6px; z-index: 3; font-size: 15px; line-height: 1.25; }
+.corner.left { left: 8px; padding: 4px 9px; border-radius: 6px; background: var(--sheet); box-shadow: 0 0 0 1.5px var(--line); line-height: 1.2; }
+.corner.right { right: 8px; }
+.corner strong { font-size: 18px; }
+.corner .btn { padding: 4px 14px; min-height: 44px; }
+
+.table { --cw: min(13.4cqw, 9.6cqh, 74px); }
+.card {
+  position: relative; display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+  width: var(--cw); height: calc(var(--cw) * 1.38); border-radius: calc(var(--cw) * .12);
+  background: var(--card); color: var(--suit); box-shadow: 0 1px 0 1px rgb(31 48 45 / .35);
+  font-weight: 800; line-height: .9; font-size: calc(var(--cw) * .6); flex: none;
+}
+.card svg { width: .72em; height: .72em; fill: currentColor; display: block; margin-top: .06em; }
+.card.s { --suit: #1b2221; } .card.h { --suit: #c21f2e; } .card.d { --suit: #1a5fb6; } .card.c { --suit: #18743f; }
+.card.back {
+  background: var(--back);
+  background-image: repeating-linear-gradient(45deg, rgb(255 255 255 / .22) 0 1px, transparent 1px 6px),
+    repeating-linear-gradient(-45deg, rgb(255 255 255 / .22) 0 1px, transparent 1px 6px);
+  border: calc(var(--cw) * .07) solid var(--card);
+}
+.card.slot { background: none; box-shadow: none; border: 2px dashed rgb(253 244 230 / .28); }
+.card.dim { filter: brightness(.68); }
+.card.row { flex-direction: row; gap: .05em; font-size: calc(var(--cw) * .56); }
+.card.ten { letter-spacing: -.09em; }
+.card.row.ten { font-size: calc(var(--cw) * .5); }
+.card.row svg { margin: 0; width: .66em; height: .66em; }
+@media (prefers-reduced-motion: no-preference) {
+  .card.fresh { animation: land .22s ease-out; }
+  @keyframes land { from { transform: translateY(-14px) rotate(-5deg); opacity: 0; } }
+}
+
+.middle {
+  position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%);
+  display: grid; justify-items: center; gap: 6px; width: 100%; pointer-events: none;
+}
+.board { display: flex; gap: min(1.2cqw, 6px); }
+.chalk { font-family: var(--chalk-hand); color: var(--chalk); line-height: 1; text-align: center; }
+.pot { font-size: clamp(22px, 5.2cqh, 32px); }
+.blinds { font-size: 17px; opacity: .85; }
+
+.seat { position: absolute; display: grid; justify-items: center; width: 104px; z-index: 2; }
+.plaque {
+  position: relative; width: 100%; padding: 3px 6px 4px; text-align: center; border-radius: 5px;
+  background: var(--sheet); box-shadow: 0 0 0 1.5px var(--ink); line-height: 1.15;
+}
+.plaque .name { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plaque .stack { font-size: 17px; font-weight: 700; }
+.seat .hole { display: flex; gap: 2px; --cw: min(9.2cqw, 6.6cqh, 46px); margin-bottom: -7px; }
+.seat .hole.open { --cw: min(11cqw, 8cqh, 54px); margin-bottom: 2px; }
+.seat .hole.open .card { height: calc(var(--cw) * .82); }
+.seat.out .plaque { background: #c6d1cc; color: var(--soft); box-shadow: 0 0 0 1.5px var(--soft); }
+.seat.out .hole { opacity: .55; }
+.seat.turn .plaque { box-shadow: 0 0 0 1.5px var(--ink), 0 0 0 5px var(--chalk); }
+.seat.won .plaque { background: var(--chalk); box-shadow: 0 0 0 3px var(--wood-dark); }
+.dealer {
+  position: absolute; top: -9px; right: -9px; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--card); box-shadow: 0 0 0 1.5px var(--ink); font-size: 14px; font-weight: 800; line-height: 24px;
+}
+.bet { position: absolute; z-index: 1; width: 92px; font-size: 17px; }
+.bet b { display: block; font-weight: 400; font-size: clamp(22px, 4.8cqh, 28px); }
+
+.p0 .dealer, .p1 .dealer, .p2 .dealer, .p3 .dealer { right: -15px; }
+.p4 .dealer, .p5 .dealer { right: auto; left: -15px; }
+
+/* Места: 0 внизу, дальше по часовой стрелке */
+.p0 { left: 50%; bottom: 6px; transform: translateX(-50%); width: 132px; }
+.p0 .hole, .p0 .hole.open { --cw: min(17cqw, 13.2cqh, 84px); gap: 5px; margin-bottom: 1px; }
+.p0 .hole.open .card { height: calc(var(--cw) * 1.3); }
+.p0 .plaque { display: flex; justify-content: center; gap: 8px; align-items: baseline; z-index: 1; padding: 5px 8px; }
+.p0 .plaque .name { font-size: 16px; }
+.p1 { left: 6px; top: 60%; } .p2 { left: 6px; top: 18%; }
+.p3 { left: 50%; top: 4px; transform: translateX(-50%); }
+.p4 { right: 6px; top: 18%; } .p5 { right: 6px; top: 60%; }
+.b0 { left: 50%; bottom: calc(min(17cqw, 13.2cqh, 84px) * 1.3 + 54px); transform: translateX(-50%); width: 130px; }
+.b0 b, .b3 b { display: inline; }
+.b1, .b2 { left: 117px; } .b4, .b5 { right: 117px; }
+.b1, .b5 { top: calc(60% + .5cqh); } .b2, .b4 { top: calc(18% + 4cqh); }
+.b1, .b2 { text-align: left; } .b4, .b5 { text-align: right; }
+.b3 { left: 50%; transform: translateX(-50%); top: calc(min(9.2cqw, 6.6cqh, 46px) * 1.38 + 52px); width: 150px; }
+.open3 .b3 { top: calc(min(11cqw, 8cqh, 54px) * .82 + 62px); }
+
+/* Один на один места больше: карты и соперник крупнее */
+.duel { --cw: min(14.4cqw, 11cqh, 84px); }
+.duel .p3 { width: 132px; }
+.duel .p0 { width: 160px; }
+.duel .p3 .hole { --cw: min(12cqw, 8.4cqh, 58px); }
+.duel .p3 .hole.open { --cw: min(14cqw, 10cqh, 66px); }
+.duel .b3 { top: calc(min(12cqw, 8.4cqh, 58px) * 1.38 + 54px); }
+.duel.open3 .b3 { top: calc(min(14cqw, 10cqh, 66px) * .82 + 66px); }
+
+@container (min-width: 620px) {
+  .felt { inset: 38px 44px 52px; border-radius: 45cqh; }
+  .seat { width: 128px; } .p0 { width: 168px; }
+  .plaque .name { font-size: 16px; } .plaque .stack { font-size: 18px; }
+  .middle { top: 46%; }
+  .p1 { left: 10px; top: 58%; } .p5 { right: 10px; top: 58%; }
+  .p2 { left: 11%; top: 17%; } .p4 { right: 11%; top: 17%; }
+  .b1 { left: 156px; } .b5 { right: 156px; }
+  .b2 { left: calc(11% + 146px); } .b4 { right: calc(11% + 146px); }
+  .b2, .b4 { top: calc(17% + 5cqh); } .b1, .b5 { top: calc(58% + 4cqh); }
+}
+
+/* ---------- Панель ходов ---------- */
+.panel {
+  background: var(--sheet); border-top: 1px solid var(--line);
+  padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); height: 214px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.status { min-height: 24px; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status.bad { color: #9c1624; font-weight: 600; white-space: normal; line-height: 20px; }
+.panel:has(.status.bad:not([hidden])) { height: auto; min-height: 214px; }
+.size { display: grid; gap: 8px; }
+.presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.presets button {
+  min-height: 44px; border: 1.5px solid var(--line); border-radius: 6px; background: #fff; font-weight: 600;
+  padding: 0 2px; white-space: nowrap;
+}
+.presets button[aria-pressed="true"] { border-color: var(--cloth); box-shadow: inset 0 0 0 1px var(--cloth); }
+.amount { display: grid; grid-template-columns: minmax(0, 1fr) 100px; gap: 12px; align-items: center; }
+.amount input[type="range"] { width: 100%; height: 44px; margin: 0; accent-color: var(--cloth); }
+.field, select {
+  min-height: 44px; width: 100%; padding: 6px 10px; border: 1.5px solid var(--soft); border-radius: 6px; background: #fff;
+}
+.amount .field { text-align: right; font-weight: 700; font-size: 18px; }
+.field[aria-invalid="true"] { border-color: #9c1624; }
+.moves { display: grid; grid-template-columns: .8fr 1fr 1.15fr; gap: 8px; margin-top: auto; }
+.moves .btn { min-height: 54px; padding: 4px; line-height: 1.12; font-size: 18px; font-weight: 700; }
+.moves small { display: block; font-size: 15px; font-weight: 600; }
+.after { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; }
+.after .score { font-size: 23px; line-height: 1.15; font-weight: 700; }
+.after p { font-size: 16px; line-height: 1.3; }
+.pair { display: grid; grid-template-columns: 1.35fr 1fr; gap: 8px; margin-top: auto; }
+.side { display: none; }
+
+/* ---------- Матч и журнал ---------- */
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; }
+.fields label, .stacked { display: grid; gap: 4px; font-weight: 600; align-content: start; }
+.hint { color: var(--soft); font-size: 16px; font-weight: 400; }
+.bar { height: 12px; border-radius: 3px; background: #c2cfc9; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--ink); }
+.verdict { font-size: 25px; font-weight: 700; line-height: 1.2; text-wrap: balance; }
+.range { position: relative; height: 92px; background: var(--cloth); border-radius: 6px; color: var(--chalk); overflow: hidden; }
+.range .zero { position: absolute; left: 50%; top: 28px; bottom: 10px; border-left: 2px dashed var(--chalk); }
+.range .span { position: absolute; top: 48px; height: 14px; border-radius: 3px; background: var(--chalk); min-width: 3px; }
+.range .dot { position: absolute; top: 41px; width: 6px; height: 28px; margin-left: -3px; background: var(--ink); outline: 2px solid var(--chalk); }
+.range .end { position: absolute; top: 6px; font-family: var(--chalk-hand); font-size: 18px; }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; }
+.facts dt { color: var(--soft); } .facts dd { margin: 0; font-weight: 600; text-align: right; }
+.row2 { display: flex; flex-wrap: wrap; gap: 8px; }
+.list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.list button {
+  width: 100%; display: grid; grid-template-columns: auto 1fr auto; gap: 2px 12px; align-items: center; text-align: left;
+  padding: 10px 4px; border: 0; border-bottom: 1px solid var(--line); background: none; min-height: 60px;
+}
+.list button[aria-current="true"] { background: #fff; }
+.list .cards { display: flex; gap: 3px; --cw: 36px; }
+.list .cards .card { height: 30px; }
+.list .what { font-size: 16px; line-height: 1.25; }
+.list .res { font-weight: 700; font-size: 18px; text-align: right; white-space: nowrap; }
+.list .err { color: #9c1624; }
+.steps { display: grid; grid-template-columns: 48px 48px 1fr 48px 48px; gap: 6px; align-items: center; }
+.steps .btn { padding: 0; min-height: 48px; display: grid; place-items: center; }
+.steps svg { width: 24px; height: 24px; fill: currentColor; }
+.steps p { text-align: center; }
+.replay .panel { height: 268px; overflow-y: auto; }
+.decision { display: grid; gap: 4px; flex: 1; align-content: start; }
+.decision strong { font-size: 19px; line-height: 1.2; }
+.decision p { font-size: 16px; line-height: 1.3; }
+.prob { display: grid; grid-template-columns: 124px 1fr 48px; gap: 8px; align-items: center; font-size: 16px; line-height: 1.25; }
+.prob .bar { height: 10px; }
+.prob.chosen { font-weight: 700; } .prob.chosen .bar i { background: var(--cloth); }
+.prob span:last-child { text-align: right; }
+.log { margin: 0; padding: 0; list-style: none; font-size: 16px; }
+.log li { padding: 3px 0; } .log .street { font-weight: 700; margin-top: 8px; } .log .bad { color: #9c1624; }
+
+/* ---------- Окна ---------- */
+dialog {
+  border: 0; padding: 0; width: min(520px, 100vw - 20px); max-width: none; max-height: calc(100dvh - 20px);
+  background: var(--sheet); color: var(--ink); border-radius: 8px; box-shadow: 0 0 0 2px var(--ink);
+}
+dialog::backdrop { background: rgb(31 48 45 / .55); }
+dialog .foot { position: sticky; bottom: -18px; margin: 0 -16px -18px; padding: 10px 16px 14px; background: var(--sheet); border-top: 1px solid var(--line); }
+dialog form { padding: 18px 16px; display: grid; gap: 16px; }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+legend { padding: 0 0 6px; font-weight: 700; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.choice { position: relative; display: block; }
+.choice input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.choice span { display: block; min-height: 44px; padding: 9px 12px; border: 1.5px solid var(--line); border-radius: 6px; background: #fff; }
+.seg .choice span { text-align: center; padding: 9px 4px; font-weight: 600; }
+.choice input:checked + span { border-color: var(--cloth); box-shadow: inset 0 0 0 1.5px var(--cloth); }
+.choice input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
+.choice input:disabled + span { background: none; color: var(--soft); }
+.choice b { font-weight: 700; } .choice small { display: block; font-size: 15px; line-height: 1.3; color: var(--soft); }
+.options { display: grid; gap: 6px; }
+textarea { width: 100%; min-height: 220px; padding: 10px; border: 1.5px solid var(--soft); border-radius: 6px; font: 15px/1.4 ui-monospace, monospace; }
+.toast {
+  position: fixed; left: 50%; bottom: 230px; transform: translateX(-50%); z-index: 9; max-width: calc(100vw - 32px);
+  padding: 10px 16px; border-radius: 6px; background: var(--ink); color: #fff; width: max-content;
+}
+
+@media (max-height: 740px) and (max-width: 899px) {
+  .panel { height: 200px; padding-top: 6px; gap: 6px; }
+  .size, .amount { gap: 4px 12px; }
+  .replay .panel { height: 230px; }
+  .blinds { display: none; }
+  .p2, .p4 { top: 21%; } .middle { top: 50%; gap: 4px; }
+  .p1, .p5 { top: 63%; }
+  /* Мало высоты: за шестью местами остаётся одно число, слово «колл» или «рейз» не помещается */
+  .table:not(.duel) .bet:has(b) .w { display: none; }
+  .b2, .b4 { top: calc(21% + 7.5cqh); } .b1, .b5 { top: calc(63% + .5cqh); }
+  .pot { font-size: 22px; }
+}
+@media (min-width: 900px) {
+  .tabs { padding: 0 20px; justify-content: flex-start; }
+  .tabs button { flex: none; padding: 0 18px; }
+  .play { grid-template-columns: minmax(0, 1fr) 320px; }
+  .side { display: block; grid-row: 1 / 3; grid-column: 2; border-left: 1px solid var(--line); background: var(--sheet); overflow-y: auto; padding: 18px; }
+  .side > * + * { margin-top: 16px; }
+  .panel { height: 178px; padding: 12px 20px 16px; }
+  .panel .inner { max-width: 760px; }
+  .size { grid-template-columns: 340px minmax(0, 1fr); gap: 16px; }
+  .replay .panel { height: 232px; }
+  #game-table .corner.left { display: none; }
+  #game-table .p2, #game-table .p4 { top: 8%; }
+  #game-table .b2, #game-table .b4 { top: calc(8% + 7cqh); }
+  .history { display: grid; grid-template-columns: 380px minmax(0, 1fr); height: 100%; }
+  .history > .scroll { border-right: 1px solid var(--line); }
+  .replay .play { grid-template-columns: minmax(0, 1fr); }
+  .replay .back { display: none; }
+  .toast { bottom: 200px; }
+}
+.panel .inner { display: flex; flex-direction: column; gap: inherit; flex: 1; min-height: 0; width: 100%; margin: 0 auto; }
+.replay, .history { height: 100%; }
+.empty { height: 100%; display: grid; place-content: center; padding: 24px; text-align: center; color: var(--soft); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="chalk"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="3"/></filter>
+  <symbol id="suit-s" viewBox="0 0 20 20"><path d="M10 1C8 5 2 7.6 2 12a4 4 0 0 0 6.9 2.8C8.7 17 8 18.2 6.5 19h7c-1.5-.8-2.2-2-2.4-4.2A4 4 0 0 0 18 12c0-4.4-6-7-8-11Z"/></symbol>
+  <symbol id="suit-h" viewBox="0 0 20 20"><path d="M10 18.5C5 14.5 1.5 11 1.5 6.9A4.4 4.4 0 0 1 10 4.7a4.4 4.4 0 0 1 8.5 2.2C18.5 11 15 14.5 10 18.5Z"/></symbol>
+  <symbol id="suit-d" viewBox="0 0 20 20"><path d="M10 .8 17.3 10 10 19.2 2.7 10Z"/></symbol>
+  <symbol id="suit-c" viewBox="0 0 20 20"><path d="M10 1a4.3 4.3 0 0 0-3.6 6.6 4.3 4.3 0 1 0 2.5 7.1C8.7 17 8 18.2 6.5 19h7c-1.5-.8-2.2-2-2.4-4.3a4.3 4.3 0 1 0 2.5-7.1A4.3 4.3 0 0 0 10 1Z"/></symbol>
+</svg>
+<div class="app">
+  <nav class="tabs" role="tablist" aria-label="Разделы">
+    <button role="tab" id="tab-game" aria-controls="view-game" aria-selected="true">Игра</button>
+    <button role="tab" id="tab-match" aria-controls="view-match" aria-selected="false">Матч ботов</button>
+    <button role="tab" id="tab-hands" aria-controls="view-hands" aria-selected="false">Раздачи</button>
+  </nav>
+
+  <main class="view" id="view-game" role="tabpanel" aria-labelledby="tab-game">
+    <h1 class="sr">Стол Poker Zero</h1>
+    <div class="play">
+      <div class="stage"><div class="table" id="game-table"></div></div>
+      <aside class="side" aria-label="Счёт и ход раздачи">
+        <div id="side-score"></div>
+        <div><h3>Ход раздачи</h3><ol class="log" id="side-log"></ol></div>
+      </aside>
+      <section class="panel" aria-label="Ваши ходы"><div class="inner">
+        <p class="status" id="status" role="status"></p>
+        <div class="size" id="size">
+          <div class="presets">
+            <button type="button" data-preset="min">Мин.</button>
+            <button type="button" data-preset="half">½ банка</button>
+            <button type="button" data-preset="pot">Банк</button>
+            <button type="button" data-preset="max">Олл-ин</button>
+          </div>
+          <div class="amount">
+            <input type="range" id="slider" min="0" max="1000" step="1" aria-label="Размер рейза">
+            <input class="field num" id="amount" type="text" inputmode="numeric" autocomplete="off" aria-label="Размер рейза числом, в фишках">
+          </div>
+        </div>
+        <p class="hint" id="no-raise" hidden></p>
+        <div class="moves" id="moves">
+          <button class="btn" id="do-fold" type="button">Пас</button>
+          <button class="btn main" id="do-call" type="button"></button>
+          <button class="btn raise" id="do-raise" type="button"></button>
+        </div>
+        <div class="moves" id="waiting" style="grid-template-columns:1fr" hidden>
+          <button class="btn" id="do-skip" type="button">Не ждать ботов</button>
+        </div>
+        <div class="after" id="after" hidden>
+          <p class="score num" id="after-score"></p>
+          <p id="after-why"></p>
+          <p class="hint" id="after-note"></p>
+          <div class="pair">
+            <button class="btn main" id="do-next" type="button">Следующая раздача</button>
+            <button class="btn" id="do-review" type="button">Разобрать</button>
+          </div>
+        </div>
+      </div></section>
+    </div>
+  </main>
+
+  <main class="view" id="view-match" role="tabpanel" aria-labelledby="tab-match" hidden>
+    <div class="scroll"><div class="page">
+      <div><h2>Матч двух ботов</h2>
+        <p class="hint">Боты играют один на один. Каждый расклад карт разыгрывается дважды со сменой мест, чтобы везение с картами не решало исход.</p></div>
+      <form class="fields" id="match-form">
+        <label>Бот A <select id="match-a"></select></label>
+        <label>Бот B <select id="match-b"></select></label>
+        <label>Раздач <select id="match-hands">
+          <option value="1000">1 000</option><option value="5000">5 000</option>
+          <option value="20000">20 000</option><option value="100000">100 000</option></select></label>
+        <label>Номер набора карт <input class="field num" id="match-seed" inputmode="numeric" autocomplete="off" value="1"></label>
+        <p class="hint" style="grid-column:1/-1">С тем же номером боты получат те же карты, и матч можно повторить. Poker Zero появится в списке после этапа 4.</p>
+        <button class="btn main" id="match-start" type="submit">Начать матч</button>
+        <button class="btn" id="match-stop" type="button" disabled>Стоп</button>
+      </form>
+      <p class="hint" id="match-problem" role="alert" hidden></p>
+      <div id="match-progress" hidden class="stacked">
+        <div class="bar"><i id="match-bar"></i></div><p class="hint num" id="match-count"></p>
+      </div>
+      <section id="match-result" hidden aria-live="polite" class="page" style="padding:0;margin:0"></section>
+    </div></div>
+  </main>
+
+  <main class="view" id="view-hands" role="tabpanel" aria-labelledby="tab-hands" hidden>
+    <div class="history">
+      <div class="scroll" id="hands-list"><div class="page">
+        <h2>Сыгранные раздачи</h2>
+        <div class="seg" role="radiogroup" aria-label="Какие раздачи показать">
+          <label class="choice"><input type="radio" name="source" value="game" checked><span>Мои игры</span></label>
+          <label class="choice"><input type="radio" name="source" value="match"><span>Матч ботов</span></label>
+        </div>
+        <p class="hint" id="hands-hint"></p>
+        <div><button class="btn" id="copy-all" type="button">Скопировать все</button></div>
+        <ul class="list" id="hands"></ul>
+      </div></div>
+      <div class="replay" id="replay" hidden></div>
+    </div>
+  </main>
+</div>
+
+<dialog id="settings" aria-labelledby="settings-title"><form method="dialog" id="settings-form">
+  <h2 id="settings-title">Настройки стола</h2>
+  <fieldset><legend>Мест за столом</legend><div class="seg">
+    <label class="choice"><input type="radio" name="seats" value="2"><span>Один на один</span></label>
+    <label class="choice"><input type="radio" name="seats" value="6"><span>Шесть мест</span></label>
+  </div></fieldset>
+  <fieldset><legend>Соперники</legend><div class="options" id="bot-options"></div></fieldset>
+  <fieldset><legend>Темп ботов</legend><div class="seg">
+    <label class="choice"><input type="radio" name="speed" value="900"><span>Спокойно</span></label>
+    <label class="choice"><input type="radio" name="speed" value="450"><span>Быстро</span></label>
+    <label class="choice"><input type="radio" name="speed" value="0"><span>Сразу</span></label>
+  </div></fieldset>
+  <div><button class="btn quiet" id="reset-score" type="button">Обнулить счёт против этих соперников</button></div>
+  <p class="hint">Смена мест или соперников сразу начинает новую раздачу, текущая в счёт не идёт. В каждой раздаче у всех по 10 000 фишек, это 100 bb (bb: большой блайнд, 100 фишек).</p>
+  <div class="row2 foot"><button class="btn main" id="settings-apply" value="apply">Применить</button>
+    <button class="btn" value="cancel">Закрыть</button>
+</div>
+</form></dialog>
+<dialog id="copy-box" aria-labelledby="copy-title"><form method="dialog">
+  <h2 id="copy-title">Скопируйте текст вручную</h2>
+  <p class="hint">Браузер не дал доступ к буферу обмена. Текст уже выделен.</p>
+  <textarea id="copy-text" readonly aria-label="Раздачи в формате PHH"></textarea>
+  <button class="btn main">Закрыть</button>
+</form></dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+<script type="module" src="./ui.js"></script>
+</body>
+</html>

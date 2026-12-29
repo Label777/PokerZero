@@ -1,0 +1,2620 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Стол Poker Zero</title>
+<meta name="claude:search" content="Стол для игры в безлимитный холдем против ботов: один на один или за шестью местами, стеки по 100 больших блайндов. Можно устроить матч двух ботов и увидеть, кто сильнее, с доверительным интервалом. Сыгранные раздачи разбираются по шагам с открытыми картами и копируются в формате PHH. Сейчас играют простые спарринг-боты, место для Poker Zero готово.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Neucha&family=Sofia+Sans:wght@400..800&display=swap">
+<style>
+:root {
+  --page: #dbe4e0;
+  --sheet: #f4f7f5;
+  --line: #b3c2bc;
+  --ink: #1f302d;
+  --soft: #4c5f5a;
+  --cloth: #7b2d3b;
+  --cloth-deep: #64222f;
+  --wood: #cda571;
+  --wood-dark: #9b7443;
+  --chalk: #fdf4e6;
+  --card: #fffdf9;
+  --back: #2c5f63;
+  --focus: #1658a8;
+  --text: 'Sofia Sans', 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif;
+  --chalk-hand: 'Neucha', 'Comic Neue', 'Segoe Print', 'Trebuchet MS', cursive;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--page); color: var(--ink);
+  font: 400 17px/1.4 var(--text);
+  -webkit-text-size-adjust: 100%;
+  overflow: hidden;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; touch-action: manipulation; }
+button:disabled { cursor: default; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+h1, h2, h3, p { margin: 0; }
+h2 { font-size: 22px; line-height: 1.2; font-weight: 700; }
+h3 { font-size: 18px; font-weight: 700; }
+[hidden] { display: none !important; }
+.num { font-variant-numeric: tabular-nums; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- Каркас ---------- */
+.app { height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.tabs { display: flex; padding: 0 6px; border-bottom: 1px solid var(--line); background: var(--sheet); }
+.tabs button {
+  flex: 1; min-height: 46px; padding: 0 6px; border: 0; background: none; color: var(--soft);
+  font-weight: 600; border-bottom: 3px solid transparent; white-space: nowrap;
+}
+.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--cloth); }
+.tabs button:focus-visible { outline-offset: -3px; }
+.view { min-height: 0; }
+.play { height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.scroll { height: 100%; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.page { max-width: 720px; margin: 0 auto; padding: 18px 14px 32px; display: grid; gap: 18px; }
+
+.btn {
+  min-height: 46px; padding: 8px 16px; border-radius: 6px; border: 1.5px solid var(--ink);
+  background: var(--sheet); font-weight: 600;
+}
+.btn:active:not(:disabled) { transform: translateY(1px); }
+.btn:disabled { opacity: .45; }
+.btn.main { background: var(--ink); color: #fff; }
+.btn.raise { background: var(--cloth); border-color: var(--cloth); color: #fff; }
+.btn.quiet { border-color: var(--line); }
+
+/* ---------- Стол ---------- */
+.stage { position: relative; min-height: 0; }
+.table { position: absolute; inset: 0; container-type: size; overflow: hidden; }
+.felt {
+  position: absolute; inset: 30px 26px 44px;
+  border-radius: min(42cqw, 34cqh); background: var(--cloth);
+  background-image:
+    repeating-linear-gradient(0deg, rgb(255 255 255 / .035) 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, rgb(0 0 0 / .05) 0 1px, transparent 1px 3px);
+  box-shadow: 0 0 0 3px var(--cloth-deep), 0 0 0 13px var(--wood), 0 0 0 15px var(--wood-dark), 0 10px 0 13px var(--wood-dark);
+}
+.felt::after {
+  content: ''; position: absolute; inset: 18px; border-radius: inherit;
+  border: 2px solid var(--chalk); opacity: .3; filter: url(#chalk);
+}
+.corner { position: absolute; top: 6px; z-index: 3; font-size: 15px; line-height: 1.25; }
+.corner.left { left: 8px; padding: 4px 9px; border-radius: 6px; background: var(--sheet); box-shadow: 0 0 0 1.5px var(--line); line-height: 1.2; }
+.corner.right { right: 8px; }
+.corner strong { font-size: 18px; }
+.corner .btn { padding: 4px 14px; min-height: 44px; }
+
+.table { --cw: min(13.4cqw, 9.6cqh, 74px); }
+.card {
+  position: relative; display: inline-flex; flex-direction: column; align-items: center; justify-content: center;
+  width: var(--cw); height: calc(var(--cw) * 1.38); border-radius: calc(var(--cw) * .12);
+  background: var(--card); color: var(--suit); box-shadow: 0 1px 0 1px rgb(31 48 45 / .35);
+  font-weight: 800; line-height: .9; font-size: calc(var(--cw) * .6); flex: none;
+}
+.card svg { width: .72em; height: .72em; fill: currentColor; display: block; margin-top: .06em; }
+.card.s { --suit: #1b2221; } .card.h { --suit: #c21f2e; } .card.d { --suit: #1a5fb6; } .card.c { --suit: #18743f; }
+.card.back {
+  background: var(--back);
+  background-image: repeating-linear-gradient(45deg, rgb(255 255 255 / .22) 0 1px, transparent 1px 6px),
+    repeating-linear-gradient(-45deg, rgb(255 255 255 / .22) 0 1px, transparent 1px 6px);
+  border: calc(var(--cw) * .07) solid var(--card);
+}
+.card.slot { background: none; box-shadow: none; border: 2px dashed rgb(253 244 230 / .28); }
+.card.dim { filter: brightness(.68); }
+.card.row { flex-direction: row; gap: .05em; font-size: calc(var(--cw) * .56); }
+.card.ten { letter-spacing: -.09em; }
+.card.row.ten { font-size: calc(var(--cw) * .5); }
+.card.row svg { margin: 0; width: .66em; height: .66em; }
+@media (prefers-reduced-motion: no-preference) {
+  .card.fresh { animation: land .22s ease-out; }
+  @keyframes land { from { transform: translateY(-14px) rotate(-5deg); opacity: 0; } }
+}
+
+.middle {
+  position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%);
+  display: grid; justify-items: center; gap: 6px; width: 100%; pointer-events: none;
+}
+.board { display: flex; gap: min(1.2cqw, 6px); }
+.chalk { font-family: var(--chalk-hand); color: var(--chalk); line-height: 1; text-align: center; }
+.pot { font-size: clamp(22px, 5.2cqh, 32px); }
+.blinds { font-size: 17px; opacity: .85; }
+
+.seat { position: absolute; display: grid; justify-items: center; width: 104px; z-index: 2; }
+.plaque {
+  position: relative; width: 100%; padding: 3px 6px 4px; text-align: center; border-radius: 5px;
+  background: var(--sheet); box-shadow: 0 0 0 1.5px var(--ink); line-height: 1.15;
+}
+.plaque .name { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plaque .stack { font-size: 17px; font-weight: 700; }
+.seat .hole { display: flex; gap: 2px; --cw: min(9.2cqw, 6.6cqh, 46px); margin-bottom: -7px; }
+.seat .hole.open { --cw: min(11cqw, 8cqh, 54px); margin-bottom: 2px; }
+.seat .hole.open .card { height: calc(var(--cw) * .82); }
+.seat.out .plaque { background: #c6d1cc; color: var(--soft); box-shadow: 0 0 0 1.5px var(--soft); }
+.seat.out .hole { opacity: .55; }
+.seat.turn .plaque { box-shadow: 0 0 0 1.5px var(--ink), 0 0 0 5px var(--chalk); }
+.seat.won .plaque { background: var(--chalk); box-shadow: 0 0 0 3px var(--wood-dark); }
+.dealer {
+  position: absolute; top: -9px; right: -9px; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--card); box-shadow: 0 0 0 1.5px var(--ink); font-size: 14px; font-weight: 800; line-height: 24px;
+}
+.bet { position: absolute; z-index: 1; width: 92px; font-size: 17px; }
+.bet b { display: block; font-weight: 400; font-size: clamp(22px, 4.8cqh, 28px); }
+
+.p0 .dealer, .p1 .dealer, .p2 .dealer, .p3 .dealer { right: -15px; }
+.p4 .dealer, .p5 .dealer { right: auto; left: -15px; }
+
+/* Места: 0 внизу, дальше по часовой стрелке */
+.p0 { left: 50%; bottom: 6px; transform: translateX(-50%); width: 132px; }
+.p0 .hole, .p0 .hole.open { --cw: min(17cqw, 13.2cqh, 84px); gap: 5px; margin-bottom: 1px; }
+.p0 .hole.open .card { height: calc(var(--cw) * 1.3); }
+.p0 .plaque { display: flex; justify-content: center; gap: 8px; align-items: baseline; z-index: 1; padding: 5px 8px; }
+.p0 .plaque .name { font-size: 16px; }
+.p1 { left: 6px; top: 60%; } .p2 { left: 6px; top: 18%; }
+.p3 { left: 50%; top: 4px; transform: translateX(-50%); }
+.p4 { right: 6px; top: 18%; } .p5 { right: 6px; top: 60%; }
+.b0 { left: 50%; bottom: calc(min(17cqw, 13.2cqh, 84px) * 1.3 + 54px); transform: translateX(-50%); width: 130px; }
+.b0 b, .b3 b { display: inline; }
+.b1, .b2 { left: 117px; } .b4, .b5 { right: 117px; }
+.b1, .b5 { top: calc(60% + .5cqh); } .b2, .b4 { top: calc(18% + 4cqh); }
+.b1, .b2 { text-align: left; } .b4, .b5 { text-align: right; }
+.b3 { left: 50%; transform: translateX(-50%); top: calc(min(9.2cqw, 6.6cqh, 46px) * 1.38 + 52px); width: 150px; }
+.open3 .b3 { top: calc(min(11cqw, 8cqh, 54px) * .82 + 62px); }
+
+/* Один на один места больше: карты и соперник крупнее */
+.duel { --cw: min(14.4cqw, 11cqh, 84px); }
+.duel .p3 { width: 132px; }
+.duel .p0 { width: 160px; }
+.duel .p3 .hole { --cw: min(12cqw, 8.4cqh, 58px); }
+.duel .p3 .hole.open { --cw: min(14cqw, 10cqh, 66px); }
+.duel .b3 { top: calc(min(12cqw, 8.4cqh, 58px) * 1.38 + 54px); }
+.duel.open3 .b3 { top: calc(min(14cqw, 10cqh, 66px) * .82 + 66px); }
+
+@container (min-width: 620px) {
+  .felt { inset: 38px 44px 52px; border-radius: 45cqh; }
+  .seat { width: 128px; } .p0 { width: 168px; }
+  .plaque .name { font-size: 16px; } .plaque .stack { font-size: 18px; }
+  .middle { top: 46%; }
+  .p1 { left: 10px; top: 58%; } .p5 { right: 10px; top: 58%; }
+  .p2 { left: 11%; top: 17%; } .p4 { right: 11%; top: 17%; }
+  .b1 { left: 156px; } .b5 { right: 156px; }
+  .b2 { left: calc(11% + 146px); } .b4 { right: calc(11% + 146px); }
+  .b2, .b4 { top: calc(17% + 5cqh); } .b1, .b5 { top: calc(58% + 4cqh); }
+}
+
+/* ---------- Панель ходов ---------- */
+.panel {
+  background: var(--sheet); border-top: 1px solid var(--line);
+  padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); height: 214px;
+  display: flex; flex-direction: column; gap: 8px;
+}
+.status { min-height: 24px; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.status.bad { color: #9c1624; font-weight: 600; white-space: normal; line-height: 20px; }
+.panel:has(.status.bad:not([hidden])) { height: auto; min-height: 214px; }
+.size { display: grid; gap: 8px; }
+.presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.presets button {
+  min-height: 44px; border: 1.5px solid var(--line); border-radius: 6px; background: #fff; font-weight: 600;
+  padding: 0 2px; white-space: nowrap;
+}
+.presets button[aria-pressed="true"] { border-color: var(--cloth); box-shadow: inset 0 0 0 1px var(--cloth); }
+.amount { display: grid; grid-template-columns: minmax(0, 1fr) 100px; gap: 12px; align-items: center; }
+.amount input[type="range"] { width: 100%; height: 44px; margin: 0; accent-color: var(--cloth); }
+.field, select {
+  min-height: 44px; width: 100%; padding: 6px 10px; border: 1.5px solid var(--soft); border-radius: 6px; background: #fff;
+}
+.amount .field { text-align: right; font-weight: 700; font-size: 18px; }
+.field[aria-invalid="true"] { border-color: #9c1624; }
+.moves { display: grid; grid-template-columns: .8fr 1fr 1.15fr; gap: 8px; margin-top: auto; }
+.moves .btn { min-height: 54px; padding: 4px; line-height: 1.12; font-size: 18px; font-weight: 700; }
+.moves small { display: block; font-size: 15px; font-weight: 600; }
+.after { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; }
+.after .score { font-size: 23px; line-height: 1.15; font-weight: 700; }
+.after p { font-size: 16px; line-height: 1.3; }
+.pair { display: grid; grid-template-columns: 1.35fr 1fr; gap: 8px; margin-top: auto; }
+.side { display: none; }
+
+/* ---------- Матч и журнал ---------- */
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; }
+.fields label, .stacked { display: grid; gap: 4px; font-weight: 600; align-content: start; }
+.hint { color: var(--soft); font-size: 16px; font-weight: 400; }
+.bar { height: 12px; border-radius: 3px; background: #c2cfc9; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--ink); }
+.verdict { font-size: 25px; font-weight: 700; line-height: 1.2; text-wrap: balance; }
+.range { position: relative; height: 92px; background: var(--cloth); border-radius: 6px; color: var(--chalk); overflow: hidden; }
+.range .zero { position: absolute; left: 50%; top: 28px; bottom: 10px; border-left: 2px dashed var(--chalk); }
+.range .span { position: absolute; top: 48px; height: 14px; border-radius: 3px; background: var(--chalk); min-width: 3px; }
+.range .dot { position: absolute; top: 41px; width: 6px; height: 28px; margin-left: -3px; background: var(--ink); outline: 2px solid var(--chalk); }
+.range .end { position: absolute; top: 6px; font-family: var(--chalk-hand); font-size: 18px; }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; }
+.facts dt { color: var(--soft); } .facts dd { margin: 0; font-weight: 600; text-align: right; }
+.row2 { display: flex; flex-wrap: wrap; gap: 8px; }
+.list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.list button {
+  width: 100%; display: grid; grid-template-columns: auto 1fr auto; gap: 2px 12px; align-items: center; text-align: left;
+  padding: 10px 4px; border: 0; border-bottom: 1px solid var(--line); background: none; min-height: 60px;
+}
+.list button[aria-current="true"] { background: #fff; }
+.list .cards { display: flex; gap: 3px; --cw: 36px; }
+.list .cards .card { height: 30px; }
+.list .what { font-size: 16px; line-height: 1.25; }
+.list .res { font-weight: 700; font-size: 18px; text-align: right; white-space: nowrap; }
+.list .err { color: #9c1624; }
+.steps { display: grid; grid-template-columns: 48px 48px 1fr 48px 48px; gap: 6px; align-items: center; }
+.steps .btn { padding: 0; min-height: 48px; display: grid; place-items: center; }
+.steps svg { width: 24px; height: 24px; fill: currentColor; }
+.steps p { text-align: center; }
+.replay .panel { height: 268px; overflow-y: auto; }
+.decision { display: grid; gap: 4px; flex: 1; align-content: start; }
+.decision strong { font-size: 19px; line-height: 1.2; }
+.decision p { font-size: 16px; line-height: 1.3; }
+.prob { display: grid; grid-template-columns: 124px 1fr 48px; gap: 8px; align-items: center; font-size: 16px; line-height: 1.25; }
+.prob .bar { height: 10px; }
+.prob.chosen { font-weight: 700; } .prob.chosen .bar i { background: var(--cloth); }
+.prob span:last-child { text-align: right; }
+.log { margin: 0; padding: 0; list-style: none; font-size: 16px; }
+.log li { padding: 3px 0; } .log .street { font-weight: 700; margin-top: 8px; } .log .bad { color: #9c1624; }
+
+/* ---------- Окна ---------- */
+dialog {
+  border: 0; padding: 0; width: min(520px, 100vw - 20px); max-width: none; max-height: calc(100dvh - 20px);
+  background: var(--sheet); color: var(--ink); border-radius: 8px; box-shadow: 0 0 0 2px var(--ink);
+}
+dialog::backdrop { background: rgb(31 48 45 / .55); }
+dialog .foot { position: sticky; bottom: -18px; margin: 0 -16px -18px; padding: 10px 16px 14px; background: var(--sheet); border-top: 1px solid var(--line); }
+dialog form { padding: 18px 16px; display: grid; gap: 16px; }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+legend { padding: 0 0 6px; font-weight: 700; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.choice { position: relative; display: block; }
+.choice input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.choice span { display: block; min-height: 44px; padding: 9px 12px; border: 1.5px solid var(--line); border-radius: 6px; background: #fff; }
+.seg .choice span { text-align: center; padding: 9px 4px; font-weight: 600; }
+.choice input:checked + span { border-color: var(--cloth); box-shadow: inset 0 0 0 1.5px var(--cloth); }
+.choice input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
+.choice input:disabled + span { background: none; color: var(--soft); }
+.choice b { font-weight: 700; } .choice small { display: block; font-size: 15px; line-height: 1.3; color: var(--soft); }
+.options { display: grid; gap: 6px; }
+textarea { width: 100%; min-height: 220px; padding: 10px; border: 1.5px solid var(--soft); border-radius: 6px; font: 15px/1.4 ui-monospace, monospace; }
+.toast {
+  position: fixed; left: 50%; bottom: 230px; transform: translateX(-50%); z-index: 9; max-width: calc(100vw - 32px);
+  padding: 10px 16px; border-radius: 6px; background: var(--ink); color: #fff; width: max-content;
+}
+
+@media (max-height: 740px) and (max-width: 899px) {
+  .panel { height: 200px; padding-top: 6px; gap: 6px; }
+  .size, .amount { gap: 4px 12px; }
+  .replay .panel { height: 230px; }
+  .blinds { display: none; }
+  .p2, .p4 { top: 21%; } .middle { top: 50%; gap: 4px; }
+  .p1, .p5 { top: 63%; }
+  /* Мало высоты: за шестью местами остаётся одно число, слово «колл» или «рейз» не помещается */
+  .table:not(.duel) .bet:has(b) .w { display: none; }
+  .b2, .b4 { top: calc(21% + 7.5cqh); } .b1, .b5 { top: calc(63% + .5cqh); }
+  .pot { font-size: 22px; }
+}
+@media (min-width: 900px) {
+  .tabs { padding: 0 20px; justify-content: flex-start; }
+  .tabs button { flex: none; padding: 0 18px; }
+  .play { grid-template-columns: minmax(0, 1fr) 320px; }
+  .side { display: block; grid-row: 1 / 3; grid-column: 2; border-left: 1px solid var(--line); background: var(--sheet); overflow-y: auto; padding: 18px; }
+  .side > * + * { margin-top: 16px; }
+  .panel { height: 178px; padding: 12px 20px 16px; }
+  .panel .inner { max-width: 760px; }
+  .size { grid-template-columns: 340px minmax(0, 1fr); gap: 16px; }
+  .replay .panel { height: 232px; }
+  #game-table .corner.left { display: none; }
+  #game-table .p2, #game-table .p4 { top: 8%; }
+  #game-table .b2, #game-table .b4 { top: calc(8% + 7cqh); }
+  .history { display: grid; grid-template-columns: 380px minmax(0, 1fr); height: 100%; }
+  .history > .scroll { border-right: 1px solid var(--line); }
+  .replay .play { grid-template-columns: minmax(0, 1fr); }
+  .replay .back { display: none; }
+  .toast { bottom: 200px; }
+}
+.panel .inner { display: flex; flex-direction: column; gap: inherit; flex: 1; min-height: 0; width: 100%; margin: 0 auto; }
+.replay, .history { height: 100%; }
+.empty { height: 100%; display: grid; place-content: center; padding: 24px; text-align: center; color: var(--soft); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="chalk"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="3"/></filter>
+  <symbol id="suit-s" viewBox="0 0 20 20"><path d="M10 1C8 5 2 7.6 2 12a4 4 0 0 0 6.9 2.8C8.7 17 8 18.2 6.5 19h7c-1.5-.8-2.2-2-2.4-4.2A4 4 0 0 0 18 12c0-4.4-6-7-8-11Z"/></symbol>
+  <symbol id="suit-h" viewBox="0 0 20 20"><path d="M10 18.5C5 14.5 1.5 11 1.5 6.9A4.4 4.4 0 0 1 10 4.7a4.4 4.4 0 0 1 8.5 2.2C18.5 11 15 14.5 10 18.5Z"/></symbol>
+  <symbol id="suit-d" viewBox="0 0 20 20"><path d="M10 .8 17.3 10 10 19.2 2.7 10Z"/></symbol>
+  <symbol id="suit-c" viewBox="0 0 20 20"><path d="M10 1a4.3 4.3 0 0 0-3.6 6.6 4.3 4.3 0 1 0 2.5 7.1C8.7 17 8 18.2 6.5 19h7c-1.5-.8-2.2-2-2.4-4.3a4.3 4.3 0 1 0 2.5-7.1A4.3 4.3 0 0 0 10 1Z"/></symbol>
+</svg>
+<div class="app">
+  <nav class="tabs" role="tablist" aria-label="Разделы">
+    <button role="tab" id="tab-game" aria-controls="view-game" aria-selected="true">Игра</button>
+    <button role="tab" id="tab-match" aria-controls="view-match" aria-selected="false">Матч ботов</button>
+    <button role="tab" id="tab-hands" aria-controls="view-hands" aria-selected="false">Раздачи</button>
+  </nav>
+
+  <main class="view" id="view-game" role="tabpanel" aria-labelledby="tab-game">
+    <h1 class="sr">Стол Poker Zero</h1>
+    <div class="play">
+      <div class="stage"><div class="table" id="game-table"></div></div>
+      <aside class="side" aria-label="Счёт и ход раздачи">
+        <div id="side-score"></div>
+        <div><h3>Ход раздачи</h3><ol class="log" id="side-log"></ol></div>
+      </aside>
+      <section class="panel" aria-label="Ваши ходы"><div class="inner">
+        <p class="status" id="status" role="status"></p>
+        <div class="size" id="size">
+          <div class="presets">
+            <button type="button" data-preset="min">Мин.</button>
+            <button type="button" data-preset="half">½ банка</button>
+            <button type="button" data-preset="pot">Банк</button>
+            <button type="button" data-preset="max">Олл-ин</button>
+          </div>
+          <div class="amount">
+            <input type="range" id="slider" min="0" max="1000" step="1" aria-label="Размер рейза">
+            <input class="field num" id="amount" type="text" inputmode="numeric" autocomplete="off" aria-label="Размер рейза числом, в фишках">
+          </div>
+        </div>
+        <p class="hint" id="no-raise" hidden></p>
+        <div class="moves" id="moves">
+          <button class="btn" id="do-fold" type="button">Пас</button>
+          <button class="btn main" id="do-call" type="button"></button>
+          <button class="btn raise" id="do-raise" type="button"></button>
+        </div>
+        <div class="moves" id="waiting" style="grid-template-columns:1fr" hidden>
+          <button class="btn" id="do-skip" type="button">Не ждать ботов</button>
+        </div>
+        <div class="after" id="after" hidden>
+          <p class="score num" id="after-score"></p>
+          <p id="after-why"></p>
+          <p class="hint" id="after-note"></p>
+          <div class="pair">
+            <button class="btn main" id="do-next" type="button">Следующая раздача</button>
+            <button class="btn" id="do-review" type="button">Разобрать</button>
+          </div>
+        </div>
+      </div></section>
+    </div>
+  </main>
+
+  <main class="view" id="view-match" role="tabpanel" aria-labelledby="tab-match" hidden>
+    <div class="scroll"><div class="page">
+      <div><h2>Матч двух ботов</h2>
+        <p class="hint">Боты играют один на один. Каждый расклад карт разыгрывается дважды со сменой мест, чтобы везение с картами не решало исход.</p></div>
+      <form class="fields" id="match-form">
+        <label>Бот A <select id="match-a"></select></label>
+        <label>Бот B <select id="match-b"></select></label>
+        <label>Раздач <select id="match-hands">
+          <option value="1000">1 000</option><option value="5000">5 000</option>
+          <option value="20000">20 000</option><option value="100000">100 000</option></select></label>
+        <label>Номер набора карт <input class="field num" id="match-seed" inputmode="numeric" autocomplete="off" value="1"></label>
+        <p class="hint" style="grid-column:1/-1">С тем же номером боты получат те же карты, и матч можно повторить. Poker Zero появится в списке после этапа 4.</p>
+        <button class="btn main" id="match-start" type="submit">Начать матч</button>
+        <button class="btn" id="match-stop" type="button" disabled>Стоп</button>
+      </form>
+      <p class="hint" id="match-problem" role="alert" hidden></p>
+      <div id="match-progress" hidden class="stacked">
+        <div class="bar"><i id="match-bar"></i></div><p class="hint num" id="match-count"></p>
+      </div>
+      <section id="match-result" hidden aria-live="polite" class="page" style="padding:0;margin:0"></section>
+    </div></div>
+  </main>
+
+  <main class="view" id="view-hands" role="tabpanel" aria-labelledby="tab-hands" hidden>
+    <div class="history">
+      <div class="scroll" id="hands-list"><div class="page">
+        <h2>Сыгранные раздачи</h2>
+        <div class="seg" role="radiogroup" aria-label="Какие раздачи показать">
+          <label class="choice"><input type="radio" name="source" value="game" checked><span>Мои игры</span></label>
+          <label class="choice"><input type="radio" name="source" value="match"><span>Матч ботов</span></label>
+        </div>
+        <p class="hint" id="hands-hint"></p>
+        <div><button class="btn" id="copy-all" type="button">Скопировать все</button></div>
+        <ul class="list" id="hands"></ul>
+      </div></div>
+      <div class="replay" id="replay" hidden></div>
+    </div>
+  </main>
+</div>
+
+<dialog id="settings" aria-labelledby="settings-title"><form method="dialog" id="settings-form">
+  <h2 id="settings-title">Настройки стола</h2>
+  <fieldset><legend>Мест за столом</legend><div class="seg">
+    <label class="choice"><input type="radio" name="seats" value="2"><span>Один на один</span></label>
+    <label class="choice"><input type="radio" name="seats" value="6"><span>Шесть мест</span></label>
+  </div></fieldset>
+  <fieldset><legend>Соперники</legend><div class="options" id="bot-options"></div></fieldset>
+  <fieldset><legend>Темп ботов</legend><div class="seg">
+    <label class="choice"><input type="radio" name="speed" value="900"><span>Спокойно</span></label>
+    <label class="choice"><input type="radio" name="speed" value="450"><span>Быстро</span></label>
+    <label class="choice"><input type="radio" name="speed" value="0"><span>Сразу</span></label>
+  </div></fieldset>
+  <div><button class="btn quiet" id="reset-score" type="button">Обнулить счёт против этих соперников</button></div>
+  <p class="hint">Смена мест или соперников сразу начинает новую раздачу, текущая в счёт не идёт. В каждой раздаче у всех по 10 000 фишек, это 100 bb (bb: большой блайнд, 100 фишек).</p>
+  <div class="row2 foot"><button class="btn main" id="settings-apply" value="apply">Применить</button>
+    <button class="btn" value="cancel">Закрыть</button>
+</div>
+</form></dialog>
+<dialog id="copy-box" aria-labelledby="copy-title"><form method="dialog">
+  <h2 id="copy-title">Скопируйте текст вручную</h2>
+  <p class="hint">Браузер не дал доступ к буферу обмена. Текст уже выделен.</p>
+  <textarea id="copy-text" readonly aria-label="Раздачи в формате PHH"></textarea>
+  <button class="btn main">Закрыть</button>
+</form></dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+<script id="core">
+// ===== engine.js =====
+// Правила No-Limit Hold'em для стола Poker Zero. Без DOM: работает в браузере, в Web Worker и в Node.
+//
+// Нумерация мест та же, что в файлах PHH и в движке crates/engine: места идут в порядке хода
+// после флопа, кнопка всегда на последнем месте. При трёх и более игроках место 0 ставит малый
+// блайнд, место 1 большой. Один на один кнопка (место 1) ставит малый блайнд, место 0 большой.
+//
+// Ставки задаются как «рейз до»: полный размер ставки игрока на этой улице.
+
+const RANKS = '23456789TJQKA';
+const SUITS = 'cdhs';
+const STREETS = ['preflop', 'flop', 'turn', 'river'];
+const BOARD_LEN = [0, 3, 4, 5];
+
+// ---------- Карты ----------
+// Карта: целое 0..51, номинал * 4 + масть.
+
+function cardFromText(text) {
+  const r = RANKS.indexOf(text[0]);
+  const s = SUITS.indexOf(text[1]);
+  if (text.length !== 2 || r < 0 || s < 0) throw new Error('Неизвестная карта: ' + text);
+  return r * 4 + s;
+}
+
+function cardToText(card) {
+  return RANKS[card >> 2] + SUITS[card & 3];
+}
+
+function cardsFromText(text) {
+  const out = [];
+  for (let i = 0; i < text.length; i += 2) out.push(cardFromText(text.slice(i, i + 2)));
+  return out;
+}
+
+// ---------- Случайные числа ----------
+
+/** Воспроизводимый генератор sfc32. Возвращает функцию: целое 0..2^32-1. */
+function makeRng(seed, stream = 0) {
+  let a = 0x9e3779b9 ^ (seed >>> 0);
+  let b = 0x243f6a88 ^ (Math.floor(seed / 4294967296) >>> 0);
+  let c = 0xb7e15162 ^ (stream >>> 0);
+  let d = 1;
+  const next = () => {
+    const t = (((a + b) | 0) + d) | 0;
+    d = (d + 1) | 0;
+    a = b ^ (b >>> 9);
+    b = (c + (c << 3)) | 0;
+    c = (c << 21) | (c >>> 11);
+    c = (c + t) | 0;
+    return t >>> 0;
+  };
+  for (let i = 0; i < 20; i++) next();
+  return next;
+}
+
+/** Целое от 0 до n-1 без перекоса. */
+function randomBelow(rng, n) {
+  const limit = 4294967296 - (4294967296 % n);
+  let x;
+  do x = rng(); while (x >= limit);
+  return x % n;
+}
+
+/** Функция как Math.random, но от заданного генератора. */
+function unitRandom(rng) {
+  return () => rng() / 4294967296;
+}
+
+/** Сдаёт карты на n мест и пять общих карт. */
+function dealCards(rng, n) {
+  const deck = Array.from({ length: 52 }, (_, i) => i);
+  const need = 2 * n + 5;
+  for (let i = 0; i < need; i++) {
+    const j = i + randomBelow(rng, 52 - i);
+    const t = deck[i];
+    deck[i] = deck[j];
+    deck[j] = t;
+  }
+  const holes = [];
+  for (let p = 0; p < n; p++) holes.push([deck[2 * p], deck[2 * p + 1]]);
+  return { holes, board: deck.slice(2 * n, need) };
+}
+
+// ---------- Сила комбинации ----------
+
+const CATEGORIES = [
+  'старшая карта', 'пара', 'две пары', 'сет или тройка', 'стрит',
+  'флеш', 'фулл-хаус', 'каре', 'стрит-флеш',
+];
+
+const POPCOUNT = new Uint8Array(8192);
+for (let i = 1; i < 8192; i++) POPCOUNT[i] = POPCOUNT[i >> 1] + (i & 1);
+
+// Старшая карта стрита + 1 для каждого набора номиналов, 0 если стрита нет.
+const STRAIGHT = new Uint8Array(8192);
+for (let m = 0; m < 8192; m++) {
+  const wheel = (m << 1) | (m >> 12); // туз ещё и ниже двойки
+  for (let top = 12; top >= 3; top--) {
+    if (((wheel >> (top - 3)) & 31) === 31) {
+      STRAIGHT[m] = top + 1;
+      break;
+    }
+  }
+}
+
+function topBits(mask, n) {
+  let extra = POPCOUNT[mask] - n;
+  while (extra-- > 0) mask &= mask - 1;
+  return mask;
+}
+
+function topBit(mask) {
+  return mask === 0 ? 0 : 1 << (31 - Math.clz32(mask));
+}
+
+/**
+ * Сила лучшей пятёрки из 5-7 карт одним числом: больше значит сильнее, равные числа делят банк.
+ * Категория в битах 26-29, ниже номиналы комбинации и кикеры.
+ */
+function evaluate(cards) {
+  let s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+  for (let i = 0; i < cards.length; i++) {
+    const c = cards[i];
+    const bit = 1 << (c >> 2);
+    switch (c & 3) {
+      case 0: s0 |= bit; break;
+      case 1: s1 |= bit; break;
+      case 2: s2 |= bit; break;
+      default: s3 |= bit;
+    }
+  }
+  const flush = POPCOUNT[s0] > 4 ? s0 : POPCOUNT[s1] > 4 ? s1
+    : POPCOUNT[s2] > 4 ? s2 : POPCOUNT[s3] > 4 ? s3 : 0;
+  if (flush && STRAIGHT[flush]) return (8 << 26) | (STRAIGHT[flush] << 13);
+
+  const all = s0 | s1 | s2 | s3;
+  const many = (s0 & s1) | (s2 & s3) | ((s0 | s1) & (s2 | s3)); // два и больше
+  const four = s0 & s1 & s2 & s3;
+  if (four) return (7 << 26) | (four << 13) | topBit(all & ~four);
+
+  const trips = many & (s0 ^ s1 ^ s2 ^ s3);
+  if (trips) {
+    const t = topBit(trips);
+    const pair = topBit(many & ~t);
+    if (pair) return (6 << 26) | (t << 13) | pair;
+  }
+  if (flush) return (5 << 26) | topBits(flush, 5);
+  if (STRAIGHT[all]) return (4 << 26) | (STRAIGHT[all] << 13);
+  if (trips) return (3 << 26) | (trips << 13) | topBits(all & ~trips, 2);
+  if (many) {
+    if (POPCOUNT[many] > 1) {
+      const two = topBits(many, 2);
+      return (2 << 26) | (two << 13) | topBit(all & ~two);
+    }
+    return (1 << 26) | (many << 13) | topBits(all & ~many, 3);
+  }
+  return topBits(all, 5);
+}
+
+function categoryOf(rank) {
+  return rank >> 26;
+}
+
+// ---------- Раздача ----------
+
+class IllegalAction extends Error {}
+
+/**
+ * Одна раздача. Все суммы кратны `unit` (по умолчанию целые фишки).
+ *
+ * - Рейз увеличивает ставку минимум на последний полный бет или рейз улицы; меньше можно
+ *   только олл-ином. Короткий олл-ин минимальную прибавку не меняет.
+ * - Уже ходивший игрок может снова повысить, только если с его хода ставка выросла в сумме
+ *   хотя бы на полный рейз.
+ * - Пас возможен только против ставки. Рейз возможен, только если фишки есть ещё у кого-то.
+ * - Никем не уравненная часть ставки возвращается.
+ * - Лишние фишки при дележе идут по одной победителям, начиная с первого слева от кнопки.
+ */
+class Hand {
+  constructor({ stacks, holes, board, blinds = [50, 100], unit = 1 }) {
+    const n = stacks.length;
+    if (n < 2 || n > 9) throw new Error('За столом должно быть от 2 до 9 игроков');
+    if (stacks.some((s) => !(s > 0))) throw new Error('У каждого игрока должны быть фишки');
+    if (!(blinds[1] > 0) || blinds[0] > blinds[1]) throw new Error('Неверные блайнды');
+    this.n = n;
+    this.unit = unit;
+    this.blinds = [blinds[0], blinds[1]];
+    this.start = stacks.slice();
+    this.stacks = stacks.slice();
+    this.holes = holes;
+    this.runout = board;
+    this.bets = new Array(n).fill(0); // на текущей улице
+    this.committed = new Array(n).fill(0); // за всю раздачу
+    this.folded = new Array(n).fill(false);
+    this.needsAct = new Array(n).fill(true);
+    this.acted = new Array(n).fill(false);
+    this.betWhenActed = new Array(n).fill(0);
+    this.street = 0;
+    this.currentBet = blinds[1];
+    this.minIncrement = blinds[1];
+    this.actor = -1;
+    this.over = false;
+    this.showdown = false;
+    this.returned = null;
+    this.pots = null;
+    this.ranks = null;
+    this.final = null;
+    /** Публичный журнал: {street, seat, type, amount, paid, allIn}. amount: ставка игрока после хода. */
+    this.log = [];
+
+    const sb = n === 2 ? 1 : 0;
+    const bb = n === 2 ? 0 : 1;
+    this.#pay(sb, Math.min(blinds[0], this.stacks[sb]));
+    this.#pay(bb, Math.min(blinds[1], this.stacks[bb]));
+    for (let p = 0; p < n; p++) if (this.stacks[p] === 0) this.needsAct[p] = false;
+    this.#advance(bb);
+  }
+
+  get button() { return this.n - 1; }
+  get smallBlindSeat() { return this.n === 2 ? 1 : 0; }
+  get bigBlindSeat() { return this.n === 2 ? 0 : 1; }
+  get boardLength() { return this.showdown ? 5 : BOARD_LEN[this.street]; }
+  /** Открытые общие карты. */
+  get board() { return this.runout.slice(0, this.boardLength); }
+  /** Все фишки в середине, вместе со ставками улицы. */
+  get pot() { return this.over ? 0 : this.committed.reduce((a, b) => a + b, 0); }
+
+  #pay(p, amount) {
+    this.stacks[p] -= amount;
+    this.bets[p] += amount;
+    this.committed[p] += amount;
+  }
+
+  /** Допустимые ходы того, кто сейчас решает; null, если раздача закончена. */
+  legal() {
+    if (this.over) return null;
+    const p = this.actor;
+    const toCall = Math.min(this.currentBet - this.bets[p], this.stacks[p]);
+    const max = this.bets[p] + this.stacks[p];
+    const reopened = !this.acted[p] || this.currentBet - this.betWhenActed[p] >= this.minIncrement;
+    let someoneElse = false;
+    for (let q = 0; q < this.n; q++) {
+      if (q !== p && !this.folded[q] && this.stacks[q] > 0) someoneElse = true;
+    }
+    const canRaise = reopened && someoneElse && max > this.currentBet;
+    return {
+      canFold: toCall > 0,
+      canCheck: toCall === 0,
+      canCall: toCall > 0,
+      callAmount: toCall,
+      canRaise,
+      minRaiseTo: canRaise ? Math.min(this.currentBet + this.minIncrement, max) : 0,
+      maxRaiseTo: canRaise ? max : 0,
+    };
+  }
+
+  /** Почему ход недопустим, или '' если допустим. */
+  whyIllegal(action) {
+    const legal = this.legal();
+    if (!legal) return 'раздача уже закончена';
+    switch (action.type) {
+      case 'fold': return legal.canFold ? '' : 'пас без ставки соперника';
+      case 'check': return legal.canCheck ? '' : 'чек против ставки';
+      case 'call': return legal.canCall ? '' : 'колл без ставки соперника';
+      case 'raise': {
+        const a = action.amount;
+        if (typeof a !== 'number' || !Number.isFinite(a)) return 'рейз без размера';
+        if (!legal.canRaise) return 'повышать сейчас нельзя';
+        if (!Number.isInteger(a / this.unit)) return 'дробный размер рейза';
+        if (a < legal.minRaiseTo) return `рейз до ${a} меньше минимума ${legal.minRaiseTo}`;
+        if (a > legal.maxRaiseTo) return `рейз до ${a} больше стека ${legal.maxRaiseTo}`;
+        return '';
+      }
+      default: return 'неизвестный ход';
+    }
+  }
+
+  apply(action) {
+    const why = this.whyIllegal(action);
+    if (why) throw new IllegalAction(why);
+    const p = this.actor;
+    const street = this.street;
+    const before = this.stacks[p];
+    if (action.type === 'fold') {
+      this.folded[p] = true;
+    } else if (action.type === 'call') {
+      this.#pay(p, Math.min(this.currentBet - this.bets[p], this.stacks[p]));
+    } else if (action.type === 'raise') {
+      const increase = action.amount - this.currentBet;
+      if (increase >= this.minIncrement) this.minIncrement = increase;
+      this.currentBet = action.amount;
+      this.#pay(p, action.amount - this.bets[p]);
+      for (let q = 0; q < this.n; q++) {
+        this.needsAct[q] = q !== p && !this.folded[q] && this.stacks[q] > 0;
+      }
+    }
+    this.needsAct[p] = false;
+    this.acted[p] = true;
+    this.betWhenActed[p] = this.currentBet;
+    const entry = {
+      street, seat: p, type: action.type, amount: this.bets[p],
+      paid: before - this.stacks[p], allIn: action.type !== 'fold' && this.stacks[p] === 0,
+    };
+    this.log.push(entry);
+    this.#advance(p);
+    return entry;
+  }
+
+  #advance(last) {
+    const alive = [];
+    for (let p = 0; p < this.n; p++) if (!this.folded[p]) alive.push(p);
+    if (alive.length === 1) return this.#finish(false);
+
+    const withChips = alive.filter((p) => this.stacks[p] > 0);
+    if (withChips.length === 0) return this.#finish(true);
+    if (withChips.length === 1) {
+      // Отвечать нужно только на ставку, которая больше собственной.
+      const p = withChips[0];
+      const owes = this.needsAct[p] && alive.some((q) => this.bets[q] > this.bets[p]);
+      if (!owes) return this.#finish(true);
+    }
+    for (let i = 1; i <= this.n; i++) {
+      const p = (last + i) % this.n;
+      if (this.needsAct[p]) {
+        this.actor = p;
+        return;
+      }
+    }
+    if (this.street === 3) return this.#finish(true);
+    this.street++;
+    this.currentBet = 0;
+    this.minIncrement = this.blinds[1];
+    for (let p = 0; p < this.n; p++) {
+      this.bets[p] = 0;
+      this.acted[p] = false;
+      this.betWhenActed[p] = 0;
+      this.needsAct[p] = !this.folded[p] && this.stacks[p] > 0;
+    }
+    this.actor = this.needsAct.indexOf(true);
+  }
+
+  #finish(showdown) {
+    this.over = true;
+    this.showdown = showdown;
+    this.actor = -1;
+
+    // Возврат неуравненной части самой большой ставки.
+    let top = 0;
+    for (let p = 1; p < this.n; p++) if (this.committed[p] > this.committed[top]) top = p;
+    let second = 0;
+    for (let p = 0; p < this.n; p++) if (p !== top) second = Math.max(second, this.committed[p]);
+    const excess = this.committed[top] - second;
+    if (excess > 0 && !this.folded[top]) {
+      this.committed[top] -= excess;
+      this.stacks[top] += excess;
+      this.bets[top] -= excess;
+      this.returned = { seat: top, amount: excess };
+    }
+
+    this.pots = this.#buildPots();
+    if (showdown) {
+      const board = this.runout.slice(0, 5);
+      this.ranks = this.holes.map((h, p) => (this.folded[p] ? -1 : evaluate(h.concat(board))));
+    }
+    const final = this.stacks.slice();
+    for (const pot of this.pots) {
+      let winners = pot.eligible;
+      if (showdown) {
+        const best = Math.max(...pot.eligible.map((p) => this.ranks[p]));
+        winners = pot.eligible.filter((p) => this.ranks[p] === best);
+      }
+      const units = Math.round(pot.amount / this.unit);
+      const share = Math.floor(units / winners.length);
+      const odd = units % winners.length;
+      pot.winners = winners;
+      pot.shares = winners.map((_, i) => (share + (i < odd ? 1 : 0)) * this.unit);
+      winners.forEach((p, i) => { final[p] += pot.shares[i]; });
+    }
+    this.final = final;
+  }
+
+  #buildPots() {
+    const levels = [...new Set(this.committed.filter((c, p) => !this.folded[p] && c > 0))]
+      .sort((a, b) => a - b);
+    const pots = [];
+    let prev = 0;
+    for (const level of levels) {
+      let amount = 0;
+      const eligible = [];
+      for (let p = 0; p < this.n; p++) {
+        amount += Math.min(this.committed[p], level) - Math.min(this.committed[p], prev);
+        if (!this.folded[p] && this.committed[p] >= level) eligible.push(p);
+      }
+      pots.push({ amount, eligible });
+      prev = level;
+    }
+    // Фишки спасовавших сверх вклада всех оставшихся.
+    const over = this.committed.reduce((sum, c) => sum + Math.max(0, c - prev), 0);
+    if (over > 0) {
+      if (pots.length) pots[pots.length - 1].amount += over;
+      else pots.push({ amount: over, eligible: this.folded.flatMap((f, p) => (f ? [] : [p])) });
+    }
+    return pots;
+  }
+
+  /** Итог каждого места в фишках; сумма всегда 0. */
+  net() {
+    return this.final.map((f, p) => f - this.start[p]);
+  }
+}
+
+// ---------- Что видит бот ----------
+
+/**
+ * Свежий простой объект только с публичными данными и двумя картами самого игрока.
+ * Чужих карт, будущих общих карт, колоды и номера набора здесь нет и быть не должно.
+ */
+function observe(hand, seat) {
+  const legal = hand.legal();
+  return {
+    version: 1,
+    seat,
+    players: hand.n,
+    button: hand.button,
+    smallBlind: hand.blinds[0],
+    bigBlind: hand.blinds[1],
+    street: STREETS[hand.street],
+    hole: hand.holes[seat].map(cardToText),
+    board: hand.board.map(cardToText),
+    startStacks: hand.start.slice(),
+    stacks: hand.stacks.slice(),
+    bets: hand.bets.slice(),
+    folded: hand.folded.slice(),
+    pot: hand.pot,
+    legal: { ...legal },
+    history: hand.log.map((e) => ({
+      street: STREETS[e.street], seat: e.seat, type: e.type, amount: e.amount, allIn: e.allIn,
+    })),
+  };
+}
+
+// ---------- Запись раздачи ----------
+
+/** Простой JSON раздачи для журнала. extras[i]: {probs, note, error} к i-му ходу. */
+function recordHand(hand, { names, hero = null, extras = [], source = 'game', id = 0 } = {}) {
+  return {
+    v: 1, id, source, hero,
+    names: names.slice(),
+    blinds: hand.blinds.slice(),
+    start: hand.start.slice(),
+    holes: hand.holes.map((h) => h.map(cardToText).join('')),
+    board: hand.runout.map(cardToText).join(''),
+    acts: hand.log.map((e, i) => {
+      const a = { t: e.type };
+      if (e.type === 'raise') a.a = e.amount;
+      const x = extras[i];
+      if (x && x.probs) a.p = x.probs;
+      if (x && x.note) a.n = x.note;
+      if (x && x.error) a.e = x.error;
+      return a;
+    }),
+    final: hand.final ? hand.final.slice() : null,
+  };
+}
+
+/** Восстанавливает раздачу после первых `steps` ходов (по умолчанию после всех). */
+function replayRecord(record, steps = record.acts.length) {
+  const hand = new Hand({
+    stacks: record.start, blinds: record.blinds,
+    holes: record.holes.map(cardsFromText), board: cardsFromText(record.board),
+  });
+  for (let i = 0; i < steps; i++) hand.apply({ type: record.acts[i].t, amount: record.acts[i].a });
+  return hand;
+}
+
+// ===== bots.js =====
+// Боты для стола Poker Zero и единый способ их подключения.
+//
+// Бот: объект с методом async act(obs) -> { type, amount?, probs?, note? }
+//   type    'fold' | 'check' | 'call' | 'raise'
+//   amount  только для raise: ставка на этой улице ПОСЛЕ рейза («рейз до»), в фишках
+//   probs   по желанию: вероятности ходов, например { fold: 0.1, call: 0.6, 'raise 640': 0.3 }
+//   note    по желанию: короткое пояснение для журнала
+// obs собирает observe() из engine.js. Ничего другого о раздаче бот не получает.
+
+// ---------- Диапазоны рук ----------
+
+/** 'AKs', 'AKo' или 'QQ' по двум картам. */
+function handClass(a, b) {
+  const hi = Math.max(a >> 2, b >> 2);
+  const lo = Math.min(a >> 2, b >> 2);
+  if (hi === lo) return RANKS[hi] + RANKS[lo];
+  return RANKS[hi] + RANKS[lo] + ((a & 3) === (b & 3) ? 's' : 'o');
+}
+
+/** Раскрывает запись вида '77+, ATs+, KQo' в набор классов. */
+function parseRange(text) {
+  const out = new Set();
+  for (const part of text.split(',').map((s) => s.trim()).filter(Boolean)) {
+    const plus = part.endsWith('+');
+    const base = plus ? part.slice(0, -1) : part;
+    const hi = RANKS.indexOf(base[0]);
+    const lo = RANKS.indexOf(base[1]);
+    if (hi === lo) {
+      for (let r = hi; r <= (plus ? 12 : hi); r++) out.add(RANKS[r] + RANKS[r]);
+    } else {
+      for (let r = lo; r <= (plus ? hi - 1 : lo); r++) out.add(RANKS[hi] + RANKS[r] + base[2]);
+    }
+  }
+  return out;
+}
+
+// Доля более сильных стартовых рук для каждой пары карт (по формуле Чена): 0 лучшие, 1 худшие.
+const PREFLOP_TOP = (() => {
+  const base = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8, 10]; // от двойки до туза
+  const score = (a, b) => {
+    const hi = Math.max(a >> 2, b >> 2);
+    const lo = Math.min(a >> 2, b >> 2);
+    if (hi === lo) return Math.max(5, base[hi] * 2);
+    const gap = hi - lo - 1;
+    let s = base[hi] + ((a & 3) === (b & 3) ? 2 : 0);
+    s -= [0, 1, 2, 4][gap] ?? 5;
+    if (gap < 2 && hi < 10) s += 1;
+    return s + hi / 100 + lo / 1000;
+  };
+  const all = [];
+  for (let a = 0; a < 52; a++) for (let b = 0; b < a; b++) all.push([score(a, b), a, b]);
+  all.sort((x, y) => y[0] - x[0]);
+  const top = new Float32Array(52 * 52);
+  all.forEach(([, a, b], i) => {
+    top[a * 52 + b] = top[b * 52 + a] = i / all.length;
+  });
+  return top;
+})();
+
+// ---------- Помощники ----------
+
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+const passive = (legal) => ({ type: legal.canCheck ? 'check' : 'call' });
+const giveUp = (legal) => ({ type: legal.canCheck ? 'check' : 'fold' });
+
+/** Рейз на долю банка (банк считается после колла), округлённый до 10 фишек. */
+function raiseByPot(obs, fraction) {
+  const current = Math.max(...obs.bets);
+  const to = current + fraction * (obs.pot + obs.legal.callAmount);
+  const { minRaiseTo, maxRaiseTo } = obs.legal;
+  let amount = clamp(Math.round(to / 10) * 10, minRaiseTo, maxRaiseTo);
+  if (amount > 0.7 * maxRaiseTo) amount = maxRaiseTo; // почти весь стек: сразу всё
+  return { type: 'raise', amount };
+}
+
+/** Выбирает ход из смеси [[вероятность, ход]] и прикладывает сами вероятности. */
+function pick(random, mix, note) {
+  const probs = {};
+  for (const [p, a] of mix) {
+    const key = a.type === 'raise' ? `raise ${a.amount}` : a.type;
+    probs[key] = (probs[key] || 0) + p;
+  }
+  let x = random();
+  let chosen = mix[mix.length - 1][1];
+  for (const [p, a] of mix) {
+    if (x < p) { chosen = a; break; }
+    x -= p;
+  }
+  return { ...chosen, probs, note };
+}
+
+const percent = (x) => Math.round(x * 100) + '%';
+
+// ---------- Случайный ----------
+
+function createRandom({ random }) {
+  return {
+    async act(obs) {
+      const { legal } = obs;
+      const mix = legal.canCheck ? [{ type: 'check' }] : [{ type: 'fold' }, { type: 'call' }];
+      if (legal.canRaise) {
+        const { minRaiseTo: lo, maxRaiseTo: hi } = legal;
+        mix.push({ type: 'raise', amount: lo + Math.floor(random() * (hi - lo + 1)) });
+      }
+      return pick(random, mix.map((a) => [1 / mix.length, a]), 'Ход выбран наугад');
+    },
+  };
+}
+
+// ---------- Коллер ----------
+
+function createCaller() {
+  return {
+    async act(obs) {
+      const a = passive(obs.legal);
+      return { ...a, probs: { [a.type]: 1 }, note: 'Всегда уравнивает и никогда не повышает' };
+    },
+  };
+}
+
+// ---------- Тайтовый ----------
+
+const OPEN = {
+  early: parseRange('77+, ATs+, KQs, AJo+'),
+  middle: parseRange('66+, A9s+, KJs+, QJs, JTs, ATo+, KQo'),
+  late: parseRange('44+, A5s+, K9s+, Q9s+, J9s+, T9s, 98s, A9o+, KTo+, QJo'),
+  headsUp: parseRange('22+, A2s+, K5s+, Q8s+, J8s+, T8s+, 97s+, 87s, 76s, A2o+, K9o+, Q9o+, J9o+, T9o'),
+};
+const CONTINUE = {
+  table: parseRange('88+, AJs+, KQs, AQo+'),
+  headsUp: parseRange('55+, A7s+, KTs+, QTs+, JTs, A9o+, KJo+'),
+};
+const PREMIUM = parseRange('QQ+, AKs, AKo');
+
+function createTight({ random }) {
+  const preflop = (obs, cls) => {
+    const { legal } = obs;
+    const headsUp = obs.players === 2;
+    const raises = obs.history.filter((h) => h.type === 'raise').length;
+    if (raises === 0) {
+      const behind = obs.players - 1 - obs.seat; // сколько мест до кнопки
+      const zone = headsUp ? 'headsUp' : obs.seat < 2 || behind <= 1 ? 'late' : behind === 2 ? 'middle' : 'early';
+      if (OPEN[zone].has(cls) && legal.canRaise) {
+        const callers = obs.history.filter((h) => h.type === 'call').length;
+        const to = clamp((2.5 + callers) * obs.bigBlind, legal.minRaiseTo, legal.maxRaiseTo);
+        return [{ type: 'raise', amount: to }, `${cls}: в таблице для повышения`];
+      }
+      return [giveUp(legal), `${cls}: нет в таблице для этого места`];
+    }
+    if (PREMIUM.has(cls)) {
+      if (legal.canRaise && raises < 4) return [raiseByPot(obs, 1), `${cls}: одна из лучших рук, повышает снова`];
+      return [passive(legal), `${cls}: одна из лучших рук, уравнивает`];
+    }
+    const cheap = legal.callAmount <= 0.12 * obs.stacks[obs.seat];
+    if (raises === 1 && cheap && (headsUp ? CONTINUE.headsUp : CONTINUE.table).has(cls)) {
+      return [passive(legal), `${cls}: хватает, чтобы уравнять один рейз`];
+    }
+    return [giveUp(legal), `${cls}: слабо против рейза`];
+  };
+
+  const postflop = (obs, hole, board) => {
+    const { legal, pot } = obs;
+    const cat = categoryOf(evaluate(hole.concat(board)));
+    const boardCat = categoryOf(evaluate(board));
+    const boardTop = Math.max(...board.map((c) => c >> 2));
+    const ranksOnBoard = board.map((c) => c >> 2);
+    const pocket = (hole[0] >> 2) === (hole[1] >> 2);
+    const paired = pocket ? hole[0] >> 2
+      : Math.max(-1, ...hole.map((c) => c >> 2).filter((r) => ranksOnBoard.includes(r)));
+    const price = legal.callAmount / (pot + legal.callAmount);
+    const streetRaises = obs.history.filter((h) => h.street === obs.street && h.type === 'raise').length;
+    const name = CATEGORIES[cat];
+
+    if (cat > boardCat && cat >= 2 && !(cat === 2 && boardCat === 1)) {
+      if (legal.canRaise && (streetRaises < 2 || cat >= 4)) return [[[1, raiseByPot(obs, 0.67)]], `Готовая сильная рука: ${name}`];
+      return [[[1, passive(legal)]], `Сильная рука, но много повышений: ${name}`];
+    }
+    if (cat > boardCat && paired >= boardTop) {
+      const what = paired > boardTop ? 'Пара старше стола' : 'Старшая пара';
+      if (legal.canCheck && legal.canRaise) return [[[0.7, raiseByPot(obs, 0.5)], [0.3, { type: 'check' }]], what];
+      if (price <= 0.34 && streetRaises < 2) return [[[1, passive(legal)]], `${what}, ставка не больше банка`];
+      return [[[1, giveUp(legal)]], `${what}, но ставка слишком большая`];
+    }
+    if (board.length < 5) {
+      const flushDraw = [0, 1, 2, 3].some((s) => hole.some((c) => (c & 3) === s)
+        && hole.concat(board).filter((c) => (c & 3) === s).length === 4);
+      let straightCards = 0;
+      for (let r = 0; r < 13; r++) {
+        const extra = hole.concat(board, r * 4);
+        const ranks = new Set(extra.map((c) => c >> 2));
+        for (let lo = -1; lo <= 8; lo++) {
+          let run = true;
+          for (let k = 0; k < 5; k++) if (!ranks.has((lo + k + 13) % 13)) run = false;
+          if (run) { straightCards++; break; }
+        }
+      }
+      if (flushDraw || (straightCards >= 2 && straightCards < 13)) {
+        const what = flushDraw ? 'Не хватает одной карты до флеша' : 'Не хватает одной карты до стрита';
+        if (legal.canCheck && legal.canRaise) return [[[0.25, raiseByPot(obs, 0.5)], [0.75, { type: 'check' }]], what];
+        return [[[1, price <= 0.26 ? passive(legal) : giveUp(legal)]], what];
+      }
+    }
+    if (cat > boardCat && paired >= 0) {
+      return [[[1, price <= 0.22 ? passive(legal) : giveUp(legal)]], 'Слабая пара: только дешёвый колл'];
+    }
+    return [[[1, giveUp(legal)]], 'Ничего не собрал'];
+  };
+
+  return {
+    async act(obs) {
+      const hole = obs.hole.map(cardFromText);
+      if (obs.street === 'preflop') {
+        const [a, note] = preflop(obs, handClass(hole[0], hole[1]));
+        return pick(random, [[1, a]], note);
+      }
+      const [mix, note] = postflop(obs, hole, obs.board.map(cardFromText));
+      return pick(random, mix, note);
+    },
+  };
+}
+
+// ---------- Матчастый ----------
+
+/**
+ * Доля банка, которую рука выигрывает в среднем против случайных рук соперников.
+ * ranges: для каждого соперника доля лучших стартовых рук, с которыми он мог дойти сюда.
+ */
+function estimateEquity(hole, board, ranges, iterations, random) {
+  const used = new Uint8Array(52);
+  for (const c of hole) used[c] = 1;
+  for (const c of board) used[c] = 1;
+  const free = [];
+  for (let c = 0; c < 52; c++) if (!used[c]) free.push(c);
+  const k = ranges.length;
+  const mine = hole.concat(board, new Array(5 - board.length));
+  const theirs = mine.slice();
+  const opp = new Array(2 * k);
+  let total = 0;
+  for (let it = 0; it < iterations; it++) {
+    let m = free.length;
+    const take = () => {
+      const j = Math.floor(random() * m--);
+      const c = free[j];
+      free[j] = free[m];
+      free[m] = c;
+      return c;
+    };
+    for (let o = 0; o < k; o++) {
+      const keep = m;
+      for (let tries = 0; tries < 12; tries++) {
+        m = keep;
+        opp[2 * o] = take();
+        opp[2 * o + 1] = take();
+        if (PREFLOP_TOP[opp[2 * o] * 52 + opp[2 * o + 1]] <= ranges[o]) break;
+      }
+    }
+    for (let i = 2 + board.length; i < 7; i++) mine[i] = theirs[i] = take();
+    const me = evaluate(mine);
+    let ties = 1;
+    for (let o = 0; o < k; o++) {
+      theirs[0] = opp[2 * o];
+      theirs[1] = opp[2 * o + 1];
+      const r = evaluate(theirs);
+      if (r > me) { ties = 0; break; }
+      if (r === me) ties++;
+    }
+    if (ties) total += 1 / ties;
+  }
+  return total / iterations;
+}
+
+function createMath({ random, iterations = 300 }) {
+  return {
+    async act(obs) {
+      const { legal, pot, seat } = obs;
+      const headsUp = obs.players === 2;
+      const hole = obs.hole.map(cardFromText);
+      const board = obs.board.map(cardFromText);
+      const pre = obs.street === 'preflop';
+
+      // Что соперник делал до флопа, то и сужает его руки.
+      const ranges = [];
+      let behind = 0;
+      let pressure = 0;
+      for (let p = 0; p < obs.players; p++) {
+        if (p === seat || obs.folded[p]) continue;
+        const own = obs.history.filter((h) => h.seat === p);
+        const raised = own.filter((h) => h.street === 'preflop' && h.type === 'raise').length;
+        const called = own.some((h) => h.street === 'preflop' && h.type === 'call');
+        pressure += own.filter((h) => h.street !== 'preflop' && h.type === 'raise').length;
+        if (pre && own.length === 0 && !(headsUp || obs.history.length === 0)) { behind++; continue; }
+        if (pre && own.length === 0) { behind++; if (!headsUp) continue; }
+        ranges.push(raised > 1 ? 0.12 : raised === 1 ? (headsUp ? 0.6 : 0.3) : called ? (headsUp ? 0.8 : 0.55) : 1);
+      }
+      if (ranges.length === 0) ranges.push(0.6);
+      const equity = estimateEquity(hole, board, ranges, iterations, random);
+      const price = legal.canCall ? legal.callAmount / (pot + legal.callAmount) : 0;
+      const need = price + Math.min(0.24, 0.1 * pressure) + (pre && !headsUp ? 0.03 * behind : 0);
+      const fair = 1 / (ranges.length + 1);
+      const relative = equity / fair; // 1: как у всех
+      const facts = `Шанс выиграть ${percent(equity)}` + (legal.canCall ? `, для колла нужно ${percent(need)}` : '');
+
+      if (legal.canCheck) {
+        if (!legal.canRaise) return pick(random, [[1, { type: 'check' }]], facts);
+        if (relative > 1.25) {
+          return pick(random, [[0.85, raiseByPot(obs, relative > 1.6 ? 0.8 : 0.55)], [0.15, { type: 'check' }]], facts + ', ставит ради выгоды');
+        }
+        if (relative < 0.75 && ranges.length === 1 && !pre) {
+          return pick(random, [[0.22, raiseByPot(obs, 0.6)], [0.78, { type: 'check' }]], facts + ', иногда блефует');
+        }
+        return pick(random, [[1, { type: 'check' }]], facts);
+      }
+      const edge = equity - need;
+      if (legal.canRaise && relative > (pre ? 1.22 : 1.5) && edge > (pre ? 0.12 : 0.25)) {
+        return pick(random, [[0.8, raiseByPot(obs, pre ? 0.9 : 0.75)], [0.2, { type: 'call' }]], facts + ', повышает ради выгоды');
+      }
+      if (edge >= 0) return pick(random, [[1, { type: 'call' }]], facts + ', колл выгоден');
+      if (legal.canRaise && edge > -0.12 && ranges.length === 1 && pressure < 2) {
+        return pick(random, [[0.08, raiseByPot(obs, 0.75)], [0.92, { type: 'fold' }]], facts + ', изредка блефует рейзом');
+      }
+      return pick(random, [[1, { type: 'fold' }]], facts + ', колл невыгоден');
+    },
+  };
+}
+
+// ---------- Список ботов ----------
+
+/**
+ * available: false показывает бота в списке, но выбрать его нельзя.
+ * Чтобы подключить Poker Zero, замените его запись на available: true и create().
+ * create({ random, seats }) может вернуть промис: например, пока загружается WASM.
+ */
+const BOTS = [
+  {
+    id: 'math', name: 'Матчастый', simple: true, available: true, create: createMath,
+    about: 'Перебирает случайные продолжения, сравнивает шанс выиграть с ценой колла, иногда блефует.',
+  },
+  {
+    id: 'tight', name: 'Тайтовый', simple: true, available: true, create: createTight,
+    about: 'Играет мало рук по таблице, после флопа ставит только с готовой комбинацией.',
+  },
+  {
+    id: 'caller', name: 'Коллер', simple: true, available: true, create: createCaller,
+    about: 'Уравнивает любую ставку, сам не повышает.',
+  },
+  {
+    id: 'random', name: 'Случайный', simple: true, available: true, create: createRandom,
+    about: 'Ходит наугад. Нужен для проверки, что стол и другие боты работают.',
+  },
+  {
+    id: 'zero', name: 'Poker Zero', simple: false, available: false, create: null,
+    about: 'Появится после этапа 4, когда команда проверит полного бота один на один.',
+  },
+];
+
+function botById(id) {
+  const def = BOTS.find((b) => b.id === id);
+  if (!def) throw new Error('Нет такого бота: ' + id);
+  return def;
+}
+
+// ---------- Безопасный вызов ----------
+
+/** Приводит probs к виду [[ход, доля]], отбрасывая мусор. */
+function cleanProbs(probs) {
+  if (!probs || typeof probs !== 'object') return null;
+  const out = [];
+  for (const [k, v] of Object.entries(probs)) {
+    if (typeof v === 'number' && v >= 0 && v <= 1.000001 && out.length < 12) {
+      out.push([String(k).slice(0, 24), Math.round(v * 1000) / 1000]);
+    }
+  }
+  return out.length ? out : null;
+}
+
+/**
+ * Спрашивает бота и проверяет ответ. Ошибка, долгий ответ или недопустимый ход
+ * заменяются на чек, а если чека нет, на пас. Причина возвращается в error.
+ * Бесконечный цикл внутри бота прервать нельзя: тяжёлый бот должен считать в своём Worker.
+ */
+async function askBot(bot, obs, hand, timeoutMs = 5000) {
+  const fallback = { type: hand.legal().canCheck ? 'check' : 'fold' };
+  const t0 = performance.now();
+  let timer;
+  let error = '';
+  let answer = null;
+  try {
+    const late = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`не ответил за ${timeoutMs / 1000} с`)), timeoutMs);
+    });
+    answer = await Promise.race([bot.act(obs), late]);
+    if (performance.now() - t0 > timeoutMs) throw new Error(`не ответил за ${timeoutMs / 1000} с`);
+    if (!answer || typeof answer !== 'object') throw new Error('не прислал ход');
+    const action = { type: answer.type };
+    if (answer.type === 'raise') action.amount = answer.amount;
+    const why = hand.whyIllegal(action);
+    if (why) throw new Error('недопустимый ход: ' + why);
+    return {
+      action, error: '', probs: cleanProbs(answer.probs),
+      note: typeof answer.note === 'string' ? answer.note.slice(0, 300) : '',
+    };
+  } catch (e) {
+    error = String((e && e.message) || e).slice(0, 200);
+  } finally {
+    clearTimeout(timer);
+  }
+  const what = fallback.type === 'check' ? 'засчитан чек' : 'засчитан пас';
+  return { action: fallback, error: `${error}; ${what}`, probs: null, note: '' };
+}
+
+// ===== match.js =====
+// Матч двух ботов один на один. Каждый расклад играется дважды: второй раз боты меняются местами,
+// поэтому везение с картами почти сокращается, а интервал считается по парам.
+
+/** Накопитель среднего и разброса (Уэлфорд). */
+class RunningStats {
+  constructor() { this.n = 0; this.mean = 0; this.m2 = 0; }
+  add(x) {
+    this.n++;
+    const d = x - this.mean;
+    this.mean += d / this.n;
+    this.m2 += d * (x - this.mean);
+  }
+  /** Половина ширины 95% интервала среднего; Infinity, пока данных меньше двух. */
+  halfWidth() {
+    if (this.n < 2) return Infinity;
+    return tQuantile975(this.n - 1) * Math.sqrt(this.m2 / (this.n - 1) / this.n);
+  }
+}
+
+/** Квантиль 0,975 распределения Стьюдента (разложение Корниша-Фишера). */
+function tQuantile975(df) {
+  if (df === 1) return 12.706;
+  if (df === 2) return 4.303;
+  const z = 1.959964;
+  const z3 = z ** 3, z5 = z ** 5, z7 = z ** 7;
+  return z + (z3 + z) / (4 * df) + (5 * z5 + 16 * z3 + 3 * z) / (96 * df * df)
+    + (3 * z7 + 19 * z5 + 17 * z3 - 15 * z) / (384 * df ** 3);
+}
+
+const MIN_PAIRS = 100;
+
+/** Вывод по матчу: 'a', 'b', 'unproven' или 'few'. */
+function verdict(bb100, half, pairs) {
+  if (pairs < MIN_PAIRS) return 'few';
+  if (bb100 - half > 0) return 'a';
+  if (bb100 + half < 0) return 'b';
+  return 'unproven';
+}
+
+/** Один розыгрыш. bots[p] сидит на месте p. */
+async function playHand({ bots, holes, board, stacks, blinds = [50, 100], timeoutMs }) {
+  const hand = new Hand({ stacks, holes, board, blinds });
+  const extras = [];
+  while (!hand.over) {
+    const p = hand.actor;
+    const answer = await askBot(bots[p], observe(hand, p), hand, timeoutMs);
+    hand.apply(answer.action);
+    extras.push(answer);
+  }
+  return { hand, extras };
+}
+
+/**
+ * Играет hands раздач (чётное число: по две на расклад).
+ * onProgress получает снимок результата и последние записанные раздачи.
+ */
+async function runMatch({
+  a, b, hands, seed, stack = 10000, timeoutMs = 5000, keep = 20,
+  onProgress = () => {}, shouldStop = () => false, everyMs = 200,
+}) {
+  const pairs = Math.max(1, Math.floor(hands / 2));
+  const defs = [botById(a), botById(b)];
+  // Для первого и второго розыгрыша отдельные экземпляры: бот не может узнать знакомый расклад.
+  const make = (k, leg) => defs[k].create({
+    random: unitRandom(makeRng(seed, 1000 + leg * 2 + k)), seats: 2,
+  });
+  const first = [await make(0, 0), await make(1, 0)];
+  const second = [await make(0, 1), await make(1, 1)];
+  const names = [defs[0].name, defs[1].name + (a === b ? ' (второй)' : '')];
+  const stats = new RunningStats();
+  const recent = [];
+  let errors = [0, 0];
+  let done = 0;
+  const t0 = performance.now();
+  let lastReport = t0;
+
+  const snapshot = (finished) => {
+    const bb100 = stats.mean;
+    const half = stats.halfWidth();
+    return {
+      a, b, names, seed, pairs: done, totalPairs: pairs, hands: done * 2, finished,
+      bb100, half: Number.isFinite(half) ? half : null, errors: errors.slice(),
+      verdict: verdict(bb100, half, done), ms: performance.now() - t0,
+    };
+  };
+
+  for (let i = 0; i < pairs; i++) {
+    const { holes, board } = dealCards(makeRng(seed * 1048576 + i, 1), 2);
+    let sum = 0;
+    for (let leg = 0; leg < 2; leg++) {
+      // Место 1 на кнопке. Сначала там бот A, потом бот B с теми же картами мест.
+      const seatOfA = leg === 0 ? 1 : 0;
+      const pair = leg === 0 ? first : second;
+      const { hand, extras } = await playHand({
+        bots: seatOfA === 1 ? [pair[1], pair[0]] : [pair[0], pair[1]],
+        holes, board, stacks: [stack, stack], timeoutMs,
+      });
+      sum += hand.net()[seatOfA];
+      extras.forEach((x, k) => { if (x.error) errors[hand.log[k].seat === seatOfA ? 0 : 1]++; });
+      if (keep > 0) {
+        recent.push(recordHand(hand, {
+          names: seatOfA === 1 ? [names[1], names[0]] : [names[0], names[1]],
+          extras, source: 'match', id: i * 2 + leg + 1,
+        }));
+        if (recent.length > keep) recent.shift();
+      }
+    }
+    // Среднее на раздачу в bb, умноженное на 100.
+    stats.add((sum / 2 / 100) * 100);
+    done++;
+    const now = performance.now();
+    if (now - lastReport >= everyMs) {
+      lastReport = now;
+      onProgress(snapshot(false));
+      await new Promise((r) => setTimeout(r, 0)); // чтобы дошла команда «Стоп»
+      if (shouldStop()) break;
+    }
+  }
+  return { ...snapshot(true), stopped: done < pairs, recent };
+}
+
+// ===== phh.js =====
+// Чтение и запись раздач в формате PHH (Poker Hand History), только No-Limit Hold'em.
+
+/** Разбирает нужное подмножество TOML: строки, числа, true/false, массивы, комментарии. */
+function parsePhh(text) {
+  let i = 0;
+  const fail = (what) => { throw new Error(`PHH: ожидалось ${what}, позиция ${i}`); };
+  const skip = (newlines = true) => {
+    while (i < text.length) {
+      const c = text[i];
+      if (c === '#') while (i < text.length && text[i] !== '\n') i++;
+      else if (c === ' ' || c === '\t' || c === '\r' || (newlines && c === '\n')) i++;
+      else break;
+    }
+  };
+  const value = () => {
+    skip();
+    const c = text[i];
+    if (c === '"' || c === "'") {
+      const end = text.indexOf(c, i + 1);
+      if (end < 0) fail('закрывающая кавычка');
+      const s = text.slice(i + 1, end);
+      i = end + 1;
+      return s;
+    }
+    if (c === '[') {
+      i++;
+      const items = [];
+      for (;;) {
+        skip();
+        if (text[i] === ']') { i++; return items; }
+        items.push(value());
+        skip();
+        if (text[i] === ',') i++;
+        else if (text[i] !== ']') fail('запятая или ]');
+      }
+    }
+    const m = /^[A-Za-z0-9_+.:-]+/.exec(text.slice(i, i + 64));
+    if (!m) fail('значение');
+    i += m[0].length;
+    if (m[0] === 'true' || m[0] === 'false') return m[0] === 'true';
+    const num = Number(m[0]);
+    return Number.isNaN(num) ? m[0] : num;
+  };
+  const out = {};
+  for (;;) {
+    skip();
+    if (i >= text.length) return out;
+    const m = /^[A-Za-z0-9_-]+/.exec(text.slice(i, i + 64));
+    if (!m) fail('имя поля');
+    i += m[0].length;
+    skip(false);
+    if (text[i] !== '=') fail('знак =');
+    i++;
+    out[m[0]] = value();
+  }
+}
+
+/** Проигрывает разобранную раздачу через Hand. Ошибка, если запись расходится с правилами. */
+function replayPhh(phh, unit = 0.5) {
+  if (phh.variant !== 'NT') throw new Error('PHH: поддерживается только NT');
+  if (phh.antes.some((a) => a !== 0)) throw new Error('PHH: анте не поддерживаются');
+  const n = phh.starting_stacks.length;
+  if (phh.blinds_or_straddles.slice(2).some((b) => b !== 0)) throw new Error('PHH: страддлы не поддерживаются');
+  const holes = new Array(n).fill(null);
+  const board = [];
+  for (const a of phh.actions) {
+    const w = a.split(/\s+/);
+    if (w[0] === 'd' && w[1] === 'dh') holes[Number(w[2].slice(1)) - 1] = cardsFromText(w[3]);
+    if (w[0] === 'd' && w[1] === 'db') board.push(...cardsFromText(w[2]));
+  }
+  const known = [...holes.flat(), ...board];
+  if (new Set(known).size !== known.length) throw new Error('PHH: карта встречается дважды');
+  const hand = new Hand({
+    stacks: phh.starting_stacks, blinds: phh.blinds_or_straddles.slice(0, 2), holes, board, unit,
+  });
+  let open = 0;
+  for (const a of phh.actions) {
+    const w = a.split(/\s+/);
+    if (w[0] === 'd') {
+      if (w[1] === 'db') {
+        open += w[2].length / 2;
+        if (open > hand.boardLength) throw new Error('PHH: общие карты открыты раньше конца торговли');
+      }
+      continue;
+    }
+    if (w[1] === 'sm') {
+      if (!hand.showdown) throw new Error('PHH: вскрытие до конца торговли');
+      continue;
+    }
+    const seat = Number(w[0].slice(1)) - 1;
+    if (seat !== hand.actor) throw new Error(`PHH: ходит ${w[0]}, а по правилам p${hand.actor + 1}`);
+    if (open !== hand.boardLength) throw new Error('PHH: ход раньше общих карт');
+    if (w[1] === 'f') hand.apply({ type: 'fold' });
+    else if (w[1] === 'cc') hand.apply({ type: hand.legal().canCheck ? 'check' : 'call' });
+    else if (w[1] === 'cbr') hand.apply({ type: 'raise', amount: Number(w[2]) });
+    else throw new Error('PHH: неизвестный ход ' + a);
+  }
+  if (!hand.over) throw new Error('PHH: запись обрывается до конца раздачи');
+  return hand;
+}
+
+/** Текст раздачи из журнала в формате PHH. */
+function recordToPhh(record) {
+  const hand = replayRecord(record);
+  const actions = record.holes.map((h, p) => `d dh p${p + 1} ${h}`);
+  let open = 0;
+  const step = replayRecord(record, 0);
+  const deal = (to) => {
+    for (const [a, b] of [[0, 3], [3, 4], [4, 5]]) {
+      if (open === a && to >= b) {
+        actions.push('d db ' + hand.runout.slice(a, b).map(cardToText).join(''));
+        open = b;
+      }
+    }
+  };
+  for (const act of record.acts) {
+    deal(step.boardLength);
+    const who = `p${step.actor + 1}`;
+    step.apply({ type: act.t, amount: act.a });
+    actions.push(act.t === 'fold' ? `${who} f` : act.t === 'raise' ? `${who} cbr ${act.a}` : `${who} cc`);
+  }
+  deal(step.boardLength);
+  if (hand.showdown) {
+    record.holes.forEach((h, p) => { if (!hand.folded[p]) actions.push(`p${p + 1} sm ${h}`); });
+  }
+  const list = (a) => '[' + a.join(', ') + ']';
+  const str = (s) => "'" + String(s).replace(/['\\\n\r]/g, ' ') + "'";
+  return [
+    "variant = 'NT'",
+    'ante_trimming_status = true',
+    `antes = ${list(record.start.map(() => 0))}`,
+    `blinds_or_straddles = ${list(record.start.map((_, p) => record.blinds[p] ?? 0))}`,
+    `min_bet = ${record.blinds[1]}`,
+    `starting_stacks = ${list(record.start)}`,
+    `actions = ${list(actions.map(str))}`,
+    `hand = ${record.id}`,
+    `players = ${list(record.names.map(str))}`,
+    `finishing_stacks = ${list(hand.final)}`,
+  ].join('\n') + '\n';
+}
+
+/** Несколько раздач одним текстом (.phhs): каждая в своей пронумерованной таблице. */
+function recordsToPhhs(records) {
+  return records.map((r, i) => `[${i + 1}]\n${recordToPhh(r)}`).join('\n');
+}
+</script>
+<script>
+(() => {
+'use strict';
+// ===== ui.js =====
+// Интерфейс стола. Правила в engine.js, боты в bots.js, матч в match.js.
+
+const STACK = 10000;
+const BB = 100;
+const KEEP_HANDS = 200; // в памяти
+const STORE_HANDS = 60; // между визитами
+const ENOUGH_HANDS = 1000;
+
+// ---------- Мелочи ----------
+
+const $ = (id) => document.getElementById(id);
+
+/** Создаёт элемент. Дети: узлы или строки; строки всегда попадают как текст, не как разметка. */
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') node.className = v;
+    else if (k === 'style') node.style.cssText = v;
+    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v === true ? '' : v);
+  }
+  node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
+  return node;
+}
+
+function icon(id, box = '0 0 20 20') {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', box);
+  svg.setAttribute('aria-hidden', 'true');
+  if (id.startsWith('M')) {
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', id);
+    svg.append(path);
+  } else {
+    const use = document.createElementNS(ns, 'use');
+    use.setAttribute('href', '#' + id);
+    svg.append(use);
+  }
+  return svg;
+}
+
+const chips = (x) => String(Math.round(x)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
+function signed(x, digits = 1) {
+  const r = Number(x.toFixed(digits));
+  const [whole, frac] = Math.abs(r).toFixed(digits).split('.');
+  const text = chips(Number(whole)) + (frac && Number(frac) !== 0 ? ',' + frac.replace(/0+$/, '') : '');
+  return (r > 0 ? '+' : r < 0 ? '\u2212' : '') + text;
+}
+const inBb = (x) => x / BB;
+function plural(n, one, few, many) {
+  const d = n % 10, h = n % 100;
+  return d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many;
+}
+const handsWord = (n) => `${chips(n)} ${plural(n, 'раздача', 'раздачи', 'раздач')}`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+
+const SUIT_NAMES = { s: 'пик', h: 'червей', d: 'бубен', c: 'треф' };
+const RANK_NAMES = {
+  A: 'туз', K: 'король', Q: 'дама', J: 'валет', T: '10',
+};
+const cardName = (t) => `${RANK_NAMES[t[0]] || t[0]} ${SUIT_NAMES[t[1]]}`;
+
+function cardNode(text, extra = '') {
+  if (!text) return el('span', { class: 'card back ' + extra, 'aria-hidden': 'true' });
+  return el('span', { class: `card ${text[1]}${text[0] === 'T' ? ' ten' : ''} ${extra}`, role: 'img', 'aria-label': cardName(text) },
+    el('span', { 'aria-hidden': 'true' }, text[0] === 'T' ? '10' : text[0]), icon('suit-' + text[1]));
+}
+
+const store = {
+  read(key, fallback) {
+    try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+  },
+  write(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* страница работает и без памяти */ }
+  },
+};
+
+let toastTimer;
+function toast(text) {
+  $('toast').textContent = text;
+  $('toast').hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 2600);
+}
+
+async function copyText(text, done) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(done);
+  } catch {
+    $('copy-text').value = text;
+    $('copy-box').showModal();
+    $('copy-text').focus();
+    $('copy-text').select();
+  }
+}
+
+// ---------- Состояние ----------
+
+const app = {
+  tab: 'game',
+  settings: { seats: 6, bot: 'mix', speed: 450 },
+  scores: {}, // ключ «места:соперник» -> {n, mean, m2} в bb за раздачу
+  hands: [], // записи моих раздач, новые в конце
+  matchHands: [],
+  matchResult: null,
+  nextId: 1,
+};
+
+const MIXES = { 6: ['math', 'tight', 'caller', 'math', 'tight'], 2: ['math'] };
+const scoreKey = () => `${app.settings.seats}:${app.settings.bot}`;
+
+function cleanSettings(s) {
+  const out = { ...app.settings };
+  if (s && (s.seats === 2 || s.seats === 6)) out.seats = s.seats;
+  if (s && (s.bot === 'mix' || BOTS.some((b) => b.id === s.bot && b.available))) out.bot = s.bot;
+  if (s && [0, 450, 900].includes(s.speed)) out.speed = s.speed;
+  if (out.seats === 2 && out.bot === 'mix') out.bot = 'math';
+  return out;
+}
+
+/** Запись годится, только если правила её действительно проигрывают до конца. */
+function validRecord(r) {
+  try {
+    if (!r || r.names.length !== r.start.length || ![2, 6].includes(r.names.length)) return false;
+    const h = replayRecord(r);
+    return h.over && h.final.every((x, i) => x === r.final[i]);
+  } catch { return false; }
+}
+
+function loadHistory(data) {
+  if (!data || !Array.isArray(data.hands)) return;
+  app.hands = data.hands.filter(validRecord).slice(-KEEP_HANDS);
+  for (const [k, s] of Object.entries(data.scores || {})) {
+    if (s && s.n > 0 && [s.n, s.mean, s.m2].every(Number.isFinite)) app.scores[k] = { n: s.n, mean: s.mean, m2: s.m2 };
+  }
+  app.nextId = Math.max(1, ...app.hands.map((h) => h.id + 1), Number(data.nextId) || 1);
+}
+
+function saveAll() {
+  store.write('pz-settings', app.settings);
+  store.write('pz-history', { hands: app.hands.slice(-STORE_HANDS), scores: app.scores, nextId: app.nextId });
+}
+
+// ---------- Рисование стола (игра и просмотр) ----------
+
+const SLOTS = { 2: [0, 3], 6: [0, 1, 2, 3, 4, 5] };
+const ACT_WORDS = { fold: 'пас', check: 'чек', call: 'колл', raise: 'рейз' };
+
+/** Был ли до этого хода на улице бет: первая ставка после флопа называется ставкой, а не рейзом. */
+function actWord(log, i) {
+  const e = log[i];
+  if (e.type !== 'raise') return ACT_WORDS[e.type];
+  if (e.street === 0) return 'рейз';
+  return log.slice(0, i).some((x) => x.street === e.street && x.type === 'raise') ? 'рейз' : 'ставка';
+}
+
+/**
+ * view: { hand, names, bottom, open(p) -> показать ли карты, boardLen, result, turn, corner }
+ * bottom: место внизу стола.
+ */
+function drawTable(root, view, previous) {
+  const { hand, names, bottom, result } = view;
+  const n = hand.n;
+  const slots = SLOTS[n];
+  const nodes = [el('div', { class: 'felt' })];
+  const boardLen = view.boardLen ?? hand.boardLength;
+  const old = previous && previous.hand === hand ? previous.boardLen : previous && previous.key === view.key ? previous.boardLen : 0;
+
+  const board = [];
+  for (let i = 0; i < 5; i++) {
+    board.push(i < boardLen
+      ? cardNode(cardToText(hand.runout[i]), i >= old ? 'fresh' : '')
+      : el('span', { class: 'card slot', 'aria-hidden': 'true' }));
+  }
+  const potText = result ? '' : `банк ${chips(hand.committed.reduce((a, b) => a + b, 0))}`;
+  nodes.push(el('div', { class: 'middle' },
+    el('div', { class: 'chalk pot num' }, result ? view.resultText || '\u00a0' : potText),
+    el('div', { class: 'board', role: 'group', 'aria-label': 'Общие карты' }, board),
+    el('div', { class: 'chalk blinds' }, `блайнды ${hand.blinds[0]} и ${hand.blinds[1]}`)));
+
+  const street = hand.street;
+  const lastAct = new Array(n).fill(-1);
+  hand.log.forEach((e, i) => { if (e.street === street || e.type === 'fold') lastAct[e.seat] = i; });
+
+  for (let k = 0; k < n; k++) {
+    const p = (bottom + k) % n;
+    const slot = slots[k];
+    const open = view.open(p);
+    const won = result && hand.final[p] - hand.stacks[p] > 0;
+    const cards = (open ? hand.holes[p].map((c) => cardNode(cardToText(c), 'row')) : hand.folded[p] ? [] : [cardNode(), cardNode()]);
+    if (slot === 0) cards.forEach((c) => c.classList.remove('row'));
+    const stack = result ? hand.final[p] : hand.stacks[p];
+    nodes.push(el('div', {
+      class: `seat p${slot}${hand.folded[p] ? ' out' : ''}${view.turn === p ? ' turn' : ''}${won ? ' won' : ''}${open ? ' shown' : ''}`,
+    },
+    el('div', { class: 'hole' + (open ? ' open' : '') }, cards),
+    el('div', { class: 'plaque' },
+      el('div', { class: 'name' }, names[p]),
+      el('div', { class: 'stack num' }, stack === 0 && !result ? 'олл-ин' : chips(stack)),
+      p === hand.button ? el('span', { class: 'dealer', title: 'Дилер', role: 'img', 'aria-label': 'Дилер' }, 'D') : null)));
+
+    // Меловая пометка: последний ход и ставка на этой улице, а в конце выигрыш.
+    let mark = null;
+    if (result) {
+      if (won) mark = [el('b', { class: 'num' }, '+' + chips(hand.final[p] - hand.stacks[p]))];
+      else if (hand.folded[p]) mark = ['пас'];
+    } else if (hand.folded[p]) mark = ['пас'];
+    else if (lastAct[p] >= 0 || hand.bets[p] > 0) {
+      const word = lastAct[p] >= 0 ? actWord(hand.log, lastAct[p]) : 'блайнд';
+      mark = [el('span', { class: 'w' }, word + ' '), hand.bets[p] > 0 && word !== 'чек' ? el('b', { class: 'num' }, chips(hand.bets[p])) : null];
+    }
+    if (mark) nodes.push(el('div', { class: `bet chalk b${slot}` }, mark));
+  }
+  root.classList.toggle('duel', n === 2);
+  root.classList.toggle('open3', view.open((bottom + slots.indexOf(3)) % n));
+  if (view.corner) nodes.push(...view.corner);
+  root.replaceChildren(...nodes);
+}
+
+const OF_RANKS = ['двоек', 'троек', 'четвёрок', 'пятёрок', 'шестёрок', 'семёрок', 'восьмёрок', 'девяток', 'десяток', 'валетов', 'дам', 'королей', 'тузов'];
+const PLURAL_RANKS = ['двойки', 'тройки', 'четвёрки', 'пятёрки', 'шестёрки', 'семёрки', 'восьмёрки', 'девятки', 'десятки', 'валеты', 'дамы', 'короли', 'тузы'];
+
+/** Комбинация словами: «пара тузов», «две пары (короли и девятки)». */
+function describeRank(rank) {
+  const cat = categoryOf(rank);
+  const main = (rank >> 13) & 8191; // набор номиналов самой комбинации
+  const top = 31 - Math.clz32(main);
+  if (cat === 1) return `пара ${OF_RANKS[top]}`;
+  if (cat === 2) return `две пары (${PLURAL_RANKS[top]} и ${PLURAL_RANKS[31 - Math.clz32(main & ~(1 << top))]})`;
+  if (cat === 3) return `тройка ${OF_RANKS[top]}`;
+  if (cat === 7) return `каре ${OF_RANKS[top]}`;
+  return CATEGORIES[cat];
+}
+
+function outcomeText(hand, names, hero) {
+  const alive = names.map((_, p) => p).filter((p) => !hand.folded[p]);
+  if (!hand.showdown) {
+    return alive[0] === hero ? 'Все спасовали, банк ваш.' : `Все спасовали, банк забирает ${names[alive[0]]}.`;
+  }
+  const best = alive.filter((p) => hand.pots.some((pot) => pot.winners.includes(p)));
+  return 'Вскрытие. ' + best.map((p) => `${p === hero ? 'Вы' : names[p]}: ${describeRank(hand.ranks[p])}`).join('; ') + '.';
+}
+
+// ---------- Игра ----------
+
+const game = {
+  token: 0, hand: null, names: [], extras: [], button: 0, bots: [], heroSeat: 0,
+  skip: false, boardLen: null, done: false, drawn: null, errors: [], started: false,
+};
+
+/** Индекс места за столом (0: вы) для места раздачи p. */
+const tableIndex = (p) => (game.button + 1 + p) % game.hand.n;
+
+async function seatBots() {
+  const { seats, bot } = app.settings;
+  const ids = bot === 'mix' ? MIXES[seats] : new Array(seats - 1).fill(bot);
+  const total = {};
+  ids.forEach((id) => { total[id] = (total[id] || 0) + 1; });
+  const seen = {};
+  const bots = [];
+  for (const id of ids) {
+    const def = botById(id);
+    seen[id] = (seen[id] || 0) + 1;
+    const name = def.name + (total[id] > 1 ? ' ' + seen[id] : '');
+    let brain;
+    try {
+      brain = await def.create({ random: Math.random, seats, iterations: 1500 });
+    } catch (e) {
+      brain = { act: () => { throw new Error('не запустился: ' + (e && e.message)); } };
+    }
+    bots.push({ name, brain });
+  }
+  return bots;
+}
+
+function freshSeed() {
+  const a = new Uint32Array(2);
+  crypto.getRandomValues(a);
+  return [a[0] * 2097152 + (a[1] >>> 11), a[1]];
+}
+
+async function newHand({ instant = false } = {}) {
+  const token = ++game.token;
+  const n = app.settings.seats;
+  if (!game.bots.length) {
+    const bots = await seatBots();
+    if (token !== game.token) return;
+    game.bots = bots;
+    // Первая раздача: вы на кнопке, поэтому соперники уже успели походить.
+    game.button = 0;
+  } else game.button = (game.button + 1) % n;
+  const [seed, stream] = freshSeed();
+  const { holes, board } = dealCards(makeRng(seed, stream), n);
+  setHand(new Hand({ stacks: new Array(n).fill(STACK), holes, board }), []);
+  await pump(token, instant);
+}
+
+function setHand(hand, extras) {
+  const n = hand.n;
+  Object.assign(game, { hand, extras, skip: false, boardLen: null, done: false, errors: [] });
+  game.names = hand.holes.map((_, p) => {
+    const t = (game.button + 1 + p) % n;
+    return t === 0 ? 'Вы' : game.bots[t - 1].name;
+  });
+  game.heroSeat = game.names.indexOf('Вы');
+}
+
+/** Ведёт раздачу, пока не понадобится ход владельца. */
+async function pump(token, instant = false) {
+  const { hand } = game;
+  while (!hand.over && hand.actor !== game.heroSeat) {
+    const p = hand.actor;
+    if (!instant) {
+      drawGame();
+      const folded = hand.folded[game.heroSeat];
+      if (!game.skip && app.settings.speed) await sleep(folded ? app.settings.speed / 2 : app.settings.speed);
+      if (token !== game.token) return;
+    }
+    const lenBefore = hand.boardLength;
+    const answer = await askBot(game.bots[tableIndex(p) - 1].brain, observe(hand, p), hand);
+    if (token !== game.token) return;
+    hand.apply(answer.action);
+    game.extras.push(answer);
+    if (answer.error) {
+      game.errors.push(`${game.names[p]}: ${answer.error}`);
+      console.warn(`Бот «${game.names[p]}» ошибся: ${answer.error}`);
+    }
+    if (hand.over) await runOut(token, lenBefore, instant);
+  }
+  if (token !== game.token) return;
+  if (hand.over) finishHand();
+  drawGame(true);
+}
+
+/** После олл-ина открывает оставшиеся улицы по одной. */
+async function runOut(token, from, instant) {
+  if (!game.hand.showdown || instant || game.skip || !app.settings.speed) return;
+  for (const len of [3, 4, 5]) {
+    if (len <= from) continue;
+    game.boardLen = len === 3 ? 0 : len - 1;
+    drawGame();
+    await sleep(Math.max(500, app.settings.speed));
+    if (token !== game.token) return;
+  }
+  game.boardLen = 5;
+  drawGame();
+  await sleep(400);
+  game.boardLen = null;
+}
+
+function finishHand() {
+  if (game.done) return;
+  game.done = true;
+  const { hand, names, extras, heroSeat } = game;
+  const record = recordHand(hand, { names, hero: heroSeat, extras, id: app.nextId++ });
+  app.hands.push(record);
+  if (app.hands.length > KEEP_HANDS) app.hands.shift();
+  const s = Object.assign(new RunningStats(), app.scores[scoreKey()]);
+  s.add(inBb(hand.net()[heroSeat]));
+  app.scores[scoreKey()] = { n: s.n, mean: s.mean, m2: s.m2 };
+  saveAll();
+}
+
+async function heroAct(action) {
+  const { hand } = game;
+  if (hand.over || hand.actor !== game.heroSeat || hand.whyIllegal(action)) return;
+  const token = game.token;
+  const lenBefore = hand.boardLength;
+  hand.apply(action);
+  game.extras.push(null);
+  if (hand.over) {
+    await runOut(token, lenBefore, false);
+    if (token !== game.token) return;
+  }
+  await pump(token);
+}
+
+// ---------- Экран игры ----------
+
+function scoreParts() {
+  const s = Object.assign(new RunningStats(), app.scores[scoreKey()]);
+  return { n: s.n, total: s.mean * s.n, per100: s.mean * 100, half: s.halfWidth() * 100 };
+}
+
+function scoreNote({ n, per100, half }) {
+  if (n === 0) return 'Счёт начнётся после первой доигранной раздачи.';
+  if (n < ENOUGH_HANDS) {
+    return `Выборка мала: за ${handsWord(n).replace('раздача', 'раздачу')} исход решает везение. Судить можно хотя бы после ${chips(ENOUGH_HANDS)}.`;
+  }
+  const lo = signed(per100 - half, 0), hi = signed(per100 + half, 0);
+  return `С вероятностью 95% настоящий результат между ${lo} и ${hi} bb/100.`;
+}
+
+function drawGame(settled = false) {
+  const { hand, names, heroSeat } = game;
+  if (!hand) return;
+  const over = hand.over && game.boardLen === null;
+  const allIn = hand.over && hand.showdown;
+  const s = scoreParts();
+  const view = {
+    hand, names, bottom: heroSeat, key: hand,
+    open: (p) => p === heroSeat || (allIn && !hand.folded[p]),
+    boardLen: game.boardLen ?? hand.boardLength,
+    result: over, resultText: over ? winnersLine(hand, names, heroSeat) : '',
+    turn: hand.over ? -1 : hand.actor,
+    corner: [
+      el('div', { class: 'corner left num' }, el('div', {}, handsWord(s.n)),
+        el('strong', {}, `${signed(s.total)} bb`), el('div', {}, `${signed(s.per100, 0)} bb/100`)),
+      el('div', { class: 'corner right' }, el('button', { class: 'btn', type: 'button', id: 'open-settings', onclick: openSettings }, 'Настройки')),
+    ],
+  };
+  const hadFocus = document.activeElement && document.activeElement.id === 'open-settings';
+  drawTable($('game-table'), view, game.drawn);
+  if (hadFocus) $('open-settings').focus();
+  game.drawn = { hand, boardLen: view.boardLen };
+  drawPanel(over && settled);
+  drawSide(s);
+}
+
+function winnersLine(hand, names, hero) {
+  const w = names.map((_, p) => p).filter((p) => hand.final[p] > hand.stacks[p]);
+  if (w.length > 1) return 'банк делят';
+  if (w[0] === hero) return 'банк ваш';
+  return `банк: ${names[w[0]]}`;
+}
+
+function drawPanel(over) {
+  const { hand, heroSeat } = game;
+  const mine = !hand.over && hand.actor === heroSeat;
+  const legal = mine ? hand.legal() : null;
+  $('size').hidden = !(mine && legal.canRaise);
+  $('no-raise').hidden = !(mine && !legal.canRaise);
+  $('moves').hidden = !mine;
+  $('waiting').hidden = mine || over;
+  $('do-skip').disabled = game.skip;
+  $('after').hidden = !over;
+  $('status').hidden = over && !game.errors.length;
+
+  const status = $('status');
+  const problem = game.errors[game.errors.length - 1];
+  status.classList.toggle('bad', !!problem);
+  if (problem) status.textContent = `Сбой бота. ${problem}.`;
+  else if (mine) {
+    const board = hand.board;
+    const have = board.length ? `, у вас ${ownHand(evaluate(hand.holes[heroSeat].concat(board)))}` : '';
+    status.textContent = `Ваш ход${have}`;
+  } else if (!hand.over) status.textContent = `Ходит ${game.names[hand.actor]}`;
+  else status.textContent = 'Открываем оставшиеся карты';
+
+  if (mine) {
+    $('do-fold').disabled = !legal.canFold;
+    $('do-call').replaceChildren(...(legal.canCheck ? ['Чек'] : [el('small', {}, legal.callAmount === hand.stacks[heroSeat] ? 'Колл, олл-ин' : 'Колл'), chips(legal.callAmount)]));
+    $('do-raise').hidden = !legal.canRaise;
+    if (legal.canRaise) {
+      if (sizing.key !== hand.log.length || sizing.hand !== hand) {
+        sizing.key = hand.log.length;
+        sizing.hand = hand;
+        setAmount(hand.street === 0 ? Math.max(legal.minRaiseTo, 250) : presetAmount('half'));
+      }
+      drawAmount();
+    } else {
+      $('no-raise').textContent = legal.callAmount === hand.stacks[heroSeat]
+        ? 'Повысить нельзя: колл забирает все ваши фишки.'
+        : 'Повысить нельзя: можно только уравнять или спасовать.';
+    }
+  }
+  if (over) {
+    const net = hand.net()[heroSeat];
+    const s = scoreParts();
+    $('after-score').textContent = net > 0 ? `Вы выиграли ${signed(inBb(net)).slice(1)} bb` : net < 0 ? `Вы проиграли ${signed(inBb(net)).slice(1)} bb` : 'Вы остались при своих';
+    $('after-why').textContent = outcomeText(hand, game.names, heroSeat);
+    $('after-note').textContent = scoreNote(s);
+  }
+}
+
+const ownHand = (rank) => (categoryOf(rank) === 0 ? 'пока нет пары' : describeRank(rank));
+
+function drawSide(s) {
+  $('side-score').replaceChildren(
+    el('h3', {}, 'Ваш счёт'),
+    el('dl', { class: 'facts num' }, el('dt', {}, 'Раздач'), el('dd', {}, chips(s.n)),
+      el('dt', {}, 'Итог'), el('dd', {}, `${signed(s.total)} bb`),
+      el('dt', {}, 'На 100 раздач'), el('dd', {}, `${signed(s.per100, 0)} bb`)),
+    el('p', { class: 'hint' }, scoreNote(s)));
+  const { hand, names } = game;
+  const items = [];
+  let street = -1;
+  hand.log.forEach((e, i) => {
+    if (e.street !== street) {
+      street = e.street;
+      items.push(el('li', { class: 'street' }, ['До флопа', 'Флоп', 'Тёрн', 'Ривер'][street]));
+    }
+    items.push(el('li', { class: 'num' }, `${names[e.seat]}: ${logText(hand.log, i)}`));
+    const x = game.extras[i];
+    if (x && x.error) items.push(el('li', { class: 'bad' }, `Сбой бота: ${x.error}`));
+  });
+  if (!items.length) items.push(el('li', { class: 'hint' }, 'Ходов ещё не было'));
+  $('side-log').replaceChildren(...items);
+}
+
+function logText(log, i) {
+  const e = log[i];
+  const word = actWord(log, i);
+  const size = e.type === 'raise' ? (word === 'рейз' ? ` до ${chips(e.amount)}` : ` ${chips(e.amount)}`) : e.type === 'call' ? ` ${chips(e.paid)}` : '';
+  return word + size + (e.allIn ? ', олл-ин' : '');
+}
+
+// ---------- Размер рейза ----------
+
+const sizing = { key: -1, hand: null, amount: 0, preset: '' };
+
+function presetAmount(kind) {
+  const { hand } = game;
+  const l = hand.legal();
+  if (kind === 'min') return l.minRaiseTo;
+  if (kind === 'max') return l.maxRaiseTo;
+  const to = hand.currentBet + (kind === 'half' ? 0.5 : 1) * (hand.pot + l.callAmount);
+  return Math.min(l.maxRaiseTo, Math.max(l.minRaiseTo, Math.round(to / 10) * 10));
+}
+
+function setAmount(amount, from = '') {
+  sizing.amount = amount;
+  sizing.from = from;
+}
+
+/** Ползунок растёт по степенному закону: мелкие рейзы удобно выбирать точно. */
+function sliderToAmount(v) {
+  const l = game.hand.legal();
+  if (v <= 0) return l.minRaiseTo;
+  if (v >= 1000) return l.maxRaiseTo;
+  const x = l.minRaiseTo * (l.maxRaiseTo / l.minRaiseTo) ** (v / 1000);
+  const step = x < 2000 ? 10 : 50;
+  return Math.min(l.maxRaiseTo, Math.max(l.minRaiseTo, Math.round(x / step) * step));
+}
+
+function drawAmount() {
+  const { hand } = game;
+  const l = hand.legal();
+  const a = sizing.amount;
+  const ok = !hand.whyIllegal({ type: 'raise', amount: a });
+  const slider = $('slider');
+  if (sizing.from !== 'slider') {
+    slider.value = l.maxRaiseTo === l.minRaiseTo ? 1000
+      : Math.round(1000 * clamp01(Math.log(Math.max(a, 1) / l.minRaiseTo) / Math.log(l.maxRaiseTo / l.minRaiseTo)));
+  }
+  slider.disabled = l.maxRaiseTo === l.minRaiseTo;
+  slider.setAttribute('aria-valuetext', `${a} фишек`);
+  if (sizing.from !== 'field') $('amount').value = String(a);
+  $('amount').setAttribute('aria-invalid', String(!ok));
+  document.querySelectorAll('[data-preset]').forEach((b) => b.setAttribute('aria-pressed', String(presetAmount(b.dataset.preset) === a)));
+  $('do-raise').disabled = !ok;
+  const word = a === l.maxRaiseTo ? 'Олл-ин' : hand.street > 0 && hand.currentBet === 0 ? 'Ставка' : 'Рейз до';
+  $('do-raise').replaceChildren(el('small', {}, ok ? word : `От ${chips(l.minRaiseTo)} до`), chips(ok ? a : l.maxRaiseTo));
+}
+
+function bindGame() {
+  $('do-fold').onclick = () => heroAct({ type: 'fold' });
+  $('do-call').onclick = () => heroAct({ type: game.hand.legal()?.canCheck ? 'check' : 'call' });
+  $('do-raise').onclick = () => heroAct({ type: 'raise', amount: sizing.amount });
+  $('do-skip').onclick = () => { game.skip = true; $('do-skip').disabled = true; };
+  $('do-next').onclick = () => newHand();
+  $('do-review').onclick = () => { showTab('hands'); setSource('game'); openReplay(app.hands[app.hands.length - 1]); };
+  document.querySelectorAll('[data-preset]').forEach((b) => {
+    b.onclick = () => { setAmount(presetAmount(b.dataset.preset)); drawAmount(); };
+  });
+  $('slider').oninput = (e) => { setAmount(sliderToAmount(Number(e.target.value)), 'slider'); drawAmount(); };
+  $('amount').oninput = (e) => {
+    const digits = e.target.value.replace(/\D/g, '').slice(0, 7);
+    if (digits !== e.target.value) e.target.value = digits;
+    setAmount(digits ? Number(digits) : NaN, 'field');
+    drawAmount();
+  };
+  $('amount').onfocus = (e) => e.target.select();
+  $('amount').onkeydown = (e) => { if (e.key === 'Enter' && !$('do-raise').disabled) $('do-raise').click(); };
+}
+
+// ---------- Настройки ----------
+
+function openSettings() {
+  const form = $('settings-form');
+  const s = app.settings;
+  const opts = [{ id: 'mix', name: 'Разные', about: 'Матчастый, Тайтовый и Коллер вместе. Только для шести мест.', available: true, simple: true }, ...BOTS];
+  $('bot-options').replaceChildren(...opts.map((b) => el('label', { class: 'choice' },
+    el('input', { type: 'radio', name: 'bot', value: b.id, disabled: !b.available }),
+    el('span', {}, el('b', {}, b.name), b.simple && b.id !== 'mix' ? ' (простой бот)' : '', el('small', {}, b.about)))));
+  form.elements.seats.value = String(s.seats);
+  form.elements.speed.value = String(s.speed);
+  form.elements.bot.value = s.bot;
+  const sync = () => {
+    const two = form.elements.seats.value === '2';
+    const mix = form.querySelector('input[value="mix"]');
+    mix.disabled = two;
+    if (two && mix.checked) form.elements.bot.value = 'math';
+  };
+  form.querySelectorAll('input[name="seats"]').forEach((i) => { i.onchange = sync; });
+  sync();
+  $('settings').returnValue = 'cancel';
+  $('settings').showModal();
+}
+
+function bindSettings() {
+  $('settings').addEventListener('close', () => {
+    if ($('settings').returnValue !== 'apply') return;
+    const f = $('settings-form').elements;
+    const next = cleanSettings({ seats: Number(f.seats.value), bot: f.bot.value, speed: Number(f.speed.value) });
+    const reseat = next.seats !== app.settings.seats || next.bot !== app.settings.bot;
+    app.settings = next;
+    saveAll();
+    if (reseat) {
+      game.bots = [];
+      newHand({ instant: true });
+    }
+  });
+  $('reset-score').onclick = () => {
+    delete app.scores[scoreKey()];
+    saveAll();
+    drawGame(game.done);
+    toast('Счёт против этих соперников обнулён');
+  };
+}
+
+// ---------- Матч ботов ----------
+
+const match = { worker: null, running: false, last: null, stop: false, killer: 0 };
+
+/** Запускает матч в Worker из blob-адреса; если его запретили, считает на странице с паузами. */
+function startMatch(config, onProgress, onDone, onFail) {
+  const inPage = () => {
+    match.worker = null;
+    runMatch({ ...config, everyMs: 40, onProgress, shouldStop: () => match.stop }).then(onDone, onFail);
+  };
+  const core = document.getElementById('core');
+  if (!core) return inPage();
+  let alive = false;
+  try {
+    const glue = `
+      let stop = false;
+      onmessage = (e) => {
+        if (e.data === 'stop') { stop = true; return; }
+        postMessage({ kind: 'alive' });
+        runMatch({ ...e.data, onProgress: (p) => postMessage({ kind: 'progress', p }), shouldStop: () => stop })
+          .then((r) => postMessage({ kind: 'done', r }), (x) => postMessage({ kind: 'fail', m: String(x && x.message || x) }));
+      };`;
+    const url = URL.createObjectURL(new Blob([core.textContent, glue], { type: 'text/javascript' }));
+    const w = new Worker(url);
+    match.worker = w;
+    w.onmessage = (e) => {
+      if (match.worker !== w) return;
+      const d = e.data;
+      if (d.kind === 'alive') { alive = true; URL.revokeObjectURL(url); }
+      else if (d.kind === 'progress') onProgress(d.p);
+      else {
+        w.terminate();
+        match.worker = null;
+        if (d.kind === 'done') onDone(d.r);
+        else onFail(new Error(d.m));
+      }
+    };
+    w.onerror = (e) => {
+      e.preventDefault();
+      if (match.worker !== w) return;
+      w.terminate();
+      match.worker = null;
+      if (alive) onFail(new Error(e.message || 'сбой фонового расчёта'));
+      else inPage();
+    };
+    w.postMessage(config);
+  } catch {
+    inPage();
+  }
+}
+
+function bindMatch() {
+  for (const [id, value] of [['match-a', 'math'], ['match-b', 'tight']]) {
+    $(id).append(...BOTS.map((b) => el('option', { value: b.id, disabled: !b.available },
+      b.available ? b.name : `${b.name} (после этапа 4)`)));
+    $(id).value = value;
+  }
+  $('match-form').onsubmit = (e) => {
+    e.preventDefault();
+    if (match.running) return;
+    const text = $('match-seed').value.trim();
+    const problem = $('match-problem');
+    problem.hidden = true;
+    if (!/^\d{1,9}$/.test(text)) {
+      problem.textContent = 'Номер набора карт: целое число от 0 до 999999999.';
+      problem.hidden = false;
+      $('match-seed').focus();
+      return;
+    }
+    Object.assign(match, { running: true, last: null, stop: false });
+    setMatchButtons();
+    $('match-progress').hidden = false;
+    $('match-result').hidden = true;
+    drawProgress({ hands: 0, totalPairs: 1, pairs: 0, ms: 0 });
+    const config = { a: $('match-a').value, b: $('match-b').value, hands: Number($('match-hands').value), seed: Number(text) };
+    startMatch(config, (p) => { match.last = p; drawProgress(p); drawMatch(p); }, endMatch, (err) => {
+      match.running = false;
+      setMatchButtons();
+      problem.textContent = `Матч прервался: ${err.message}. Начните его ещё раз.`;
+      problem.hidden = false;
+    });
+  };
+  $('match-stop').onclick = () => {
+    match.stop = true;
+    $('match-stop').disabled = true;
+    const w = match.worker;
+    if (!w) return;
+    w.postMessage('stop');
+    // Если бот завис и не отвечает, расчёт обрывается принудительно.
+    match.killer = setTimeout(() => {
+      if (match.worker !== w) return;
+      w.terminate();
+      match.worker = null;
+      if (match.last) endMatch({ ...match.last, stopped: true, finished: true, recent: [] });
+      else {
+        match.running = false;
+        setMatchButtons();
+        $('match-progress').hidden = true;
+        $('match-problem').textContent = 'Бот завис и не отвечал, матч снят без результата.';
+        $('match-problem').hidden = false;
+      }
+    }, 2000);
+  };
+}
+
+function setMatchButtons() {
+  $('match-start').disabled = match.running;
+  $('match-stop').disabled = !match.running;
+}
+
+function endMatch(r) {
+  clearTimeout(match.killer);
+  match.running = false;
+  setMatchButtons();
+  app.matchHands = r.recent || [];
+  const { recent, ...rest } = r;
+  app.matchResult = rest;
+  drawProgress(r);
+  drawMatch(r);
+}
+
+function drawProgress(p) {
+  $('match-bar').style.width = `${(100 * p.pairs) / p.totalPairs}%`;
+  $('match-count').textContent = p.hands
+    ? `Сыграно ${chips(p.hands)} из ${chips(p.totalPairs * 2)}, ${chips((p.hands / p.ms) * 1000)} раздач в секунду` : 'Начинаем';
+}
+
+function matchVerdict(r) {
+  const [a, b] = r.names;
+  if (r.verdict === 'few') return `Мало раздач для вывода: нужно хотя бы ${chips(MIN_PAIRS * 2)}`;
+  if (r.verdict === 'a') return `${a} сильнее`;
+  if (r.verdict === 'b') return `${b} сильнее`;
+  return 'Разница не доказана';
+}
+
+function drawMatch(r) {
+  const box = $('match-result');
+  box.hidden = false;
+  const half = r.half ?? 0;
+  const lo = r.bb100 - half, hi = r.bb100 + half;
+  const reach = Math.max(Math.abs(lo), Math.abs(hi), 1) * 1.15;
+  const at = (x) => 50 + (50 * x) / reach;
+  const explain = r.verdict === 'few' ? ''
+    : r.verdict === 'unproven' ? 'Интервал накрывает ноль, значит перевес мог получиться случайно. Сыграйте больше раздач.'
+      : 'Интервал целиком по одну сторону от нуля, случайностью это почти не объяснить.';
+  const interval = r.half === null ? 'пока не считается' : `от ${signed(lo)} до ${signed(hi)}`;
+  box.replaceChildren(
+    el('p', { class: 'verdict' }, r.finished ? matchVerdict(r) : 'Матч идёт, вывод будет в конце'),
+    el('div', {
+      class: 'range', role: 'img',
+      'aria-label': `Результат бота A ${signed(r.bb100)} bb на 100 раздач, 95% интервал ${interval}`,
+    },
+    el('span', { class: 'end', style: 'left:12px' }, `${r.names[1]} сильнее`),
+    el('span', { class: 'end', style: 'right:12px' }, `${r.names[0]} сильнее`),
+    el('i', { class: 'zero' }),
+    el('i', { class: 'span', style: `left:${at(lo)}%;width:${at(hi) - at(lo)}%` }),
+    el('i', { class: 'dot', style: `left:${at(r.bb100)}%` })),
+    el('dl', { class: 'facts num' },
+      el('dt', {}, `${r.names[0]}, bb/100`), el('dd', {}, signed(r.bb100)),
+      el('dt', {}, '95% интервал'), el('dd', {}, interval),
+      el('dt', {}, 'Раздач'), el('dd', {}, `${chips(r.hands)} (${chips(r.pairs)} ${plural(r.pairs, 'расклад', 'расклада', 'раскладов')} дважды)`),
+      el('dt', {}, 'Сбоев бота A и B'), el('dd', {}, `${r.errors[0]} и ${r.errors[1]}`),
+      el('dt', {}, 'Набор карт'), el('dd', {}, `№ ${r.seed}`)),
+    ...(r.finished ? [
+      el('p', {}, (r.stopped ? 'Матч остановлен раньше времени. ' : '') + explain),
+      app.matchHands.length ? el('div', {}, el('button', {
+        class: 'btn', type: 'button', onclick: () => { showTab('hands'); setSource('match'); },
+      }, `Посмотреть последние ${chips(app.matchHands.length)}`)) : null,
+    ].filter(Boolean) : []));
+}
+
+// ---------- Журнал раздач ----------
+
+const review = { source: 'game', record: null, step: 0, drawn: null };
+const currentList = () => (review.source === 'game' ? app.hands : app.matchHands);
+
+function setSource(source) {
+  review.source = source;
+  document.querySelector(`input[name="source"][value="${source}"]`).checked = true;
+  closeReplay();
+}
+
+function drawList() {
+  const list = currentList();
+  $('copy-all').disabled = !list.length;
+  $('hands-hint').textContent = !list.length
+    ? (review.source === 'game' ? 'Здесь появятся ваши раздачи. Доиграйте первую на вкладке «Игра».' : 'Здесь появятся последние раздачи матча. Запустите его на вкладке «Матч ботов».')
+    : review.source === 'game' ? `Последние ${chips(list.length)}, новые сверху. Нажмите на раздачу, чтобы разобрать её по ходам.`
+      : `Последние ${chips(list.length)} раздач матча. Соседние пары сыграны одними картами.`;
+  $('hands').replaceChildren(...[...list].reverse().map((r) => {
+    const hero = r.hero ?? r.names.length - 1;
+    const net = r.final[hero] - r.start[hero];
+    const hand = replayRecord(r);
+    const errors = r.acts.filter((a) => a.e).length;
+    const how = hand.showdown ? 'вскрытие' : ['до флопа', 'на флопе', 'на тёрне', 'на ривере'][hand.street];
+    return el('li', {}, el('button', {
+      type: 'button', 'aria-current': review.record === r ? 'true' : null, onclick: () => openReplay(r),
+    },
+    el('span', { class: 'cards' }, cardsFromText(r.holes[hero]).map((c) => cardNode(cardToText(c), 'row'))),
+    el('span', { class: 'what num' }, `№ ${r.id}${r.hero === null ? ', ' + r.names[hero] : ''}`, el('br'),
+      r.names.length === 2 ? 'один на один, ' : 'шесть мест, ', how,
+      errors ? el('span', { class: 'err' }, `, сбоев бота: ${errors}`) : null),
+    el('span', { class: 'res num' }, `${signed(inBb(net))} bb`)));
+  }));
+}
+
+function openReplay(record) {
+  if (!record) return;
+  review.record = record;
+  review.step = 0;
+  review.drawn = null;
+  const icons = {
+    first: 'M4 4h2.5v12H4zM16 4v12L7.5 10z', prev: 'M15 3.5v13L5 10z', next: 'M5 3.5v13L15 10z', last: 'M13.5 4H16v12h-2.5zM4 4v12l8.5-6z',
+  };
+  const go = (label, path, to) => el('button', { class: 'btn', type: 'button', 'aria-label': label, 'data-go': label, onclick: () => setStep(to()) }, icon(path));
+  const root = $('replay');
+  root.hidden = false;
+  root.replaceChildren(el('div', { class: 'play' },
+    el('div', { class: 'stage' }, el('div', { class: 'table', id: 'replay-table' })),
+    el('section', { class: 'panel', 'aria-label': 'Разбор раздачи' }, el('div', { class: 'inner' },
+      el('div', { class: 'steps' },
+        go('В начало', icons.first, () => 0), go('Ход назад', icons.prev, () => review.step - 1),
+        el('p', { class: 'num', id: 'step-text' }),
+        go('Ход вперёд', icons.next, () => review.step + 1), go('В конец', icons.last, () => record.acts.length)),
+      el('div', { class: 'decision', id: 'decision', 'aria-live': 'polite' })))));
+  if (window.innerWidth < 900) $('hands-list').hidden = true;
+  drawList();
+  setStep(0);
+}
+
+function closeReplay() {
+  review.record = null;
+  $('replay').hidden = true;
+  $('hands-list').hidden = false;
+  drawList();
+}
+
+function setStep(step) {
+  const r = review.record;
+  const total = r.acts.length;
+  review.step = Math.min(total, Math.max(0, step));
+  const k = review.step;
+  const hand = replayRecord(r, k);
+  const bottom = r.hero ?? r.names.length - 1;
+  const last = k > 0 ? hand.log[k - 1] : null;
+  drawTable($('replay-table'), {
+    hand, names: r.names, bottom, key: r, open: () => true, result: hand.over,
+    resultText: hand.over ? winnersLine(hand, r.names, r.hero ?? -1) : '',
+    turn: hand.over ? -1 : hand.actor,
+    corner: [
+      el('div', { class: 'corner left num' }, el('div', {}, 'Раздача'), el('strong', {}, `№ ${r.id}`)),
+      el('div', { class: 'corner right' }, el('button', { class: 'btn', type: 'button', onclick: () => copyText(recordToPhh(r), 'Раздача скопирована') }, 'Скопировать')),
+    ],
+  }, review.drawn);
+  review.drawn = { key: r, boardLen: hand.boardLength };
+  $('step-text').textContent = `Ход ${k} из ${total}`;
+  document.querySelectorAll('[data-go]').forEach((b) => {
+    b.disabled = /назад|начало/.test(b.dataset.go) ? k === 0 : k === total;
+  });
+
+  const box = $('decision');
+  const parts = [];
+  if (!last) {
+    parts.push(el('strong', {}, 'Карты розданы, блайнды поставлены'),
+      el('p', { class: 'hint' }, 'Открыты карты всех игроков. Во время раздачи боты их не видели.'));
+  } else {
+    const act = r.acts[k - 1];
+    parts.push(el('strong', { class: 'num' }, `${r.names[last.seat]}: ${logText(hand.log, k - 1)}`));
+    if (act.e) parts.push(el('p', { style: 'color:#9c1624;font-weight:600' }, `Сбой бота: ${act.e}`));
+    if (act.n) parts.push(el('p', {}, act.n));
+    if (Array.isArray(act.p)) {
+      const opened = last.street === 0 || hand.log.slice(0, k - 1).some((x) => x.street === last.street && x.type === 'raise');
+      const raiseWord = opened ? 'рейз до' : 'ставка';
+      for (const [name, v] of act.p) {
+        const chosen = act.p.length > 1 && (name === act.t || (act.t === 'raise' && name === `raise ${act.a}`));
+        parts.push(el('div', { class: 'prob num' + (chosen ? ' chosen' : '') }, el('span', {}, probName(name, raiseWord)),
+          el('span', { class: 'bar' }, el('i', { style: `width:${clamp01(v) * 100}%` })), el('span', {}, `${Math.round(v * 100)}%`)));
+      }
+    }
+    if (hand.over) parts.push(el('p', {}, outcomeText(hand, r.names, r.hero ?? -1)));
+  }
+  parts.push(el('div', { class: 'row2 back', style: 'margin-top:auto' }, el('button', { class: 'btn quiet', type: 'button', onclick: closeReplay }, 'К списку раздач')));
+  box.replaceChildren(...parts);
+}
+
+function probName(name, raiseWord) {
+  const m = /^raise\s+(\d+)$/.exec(name);
+  if (m) return `${raiseWord} ${chips(Number(m[1]))}`;
+  return ACT_WORDS[name] || name;
+}
+
+function bindHands() {
+  document.querySelectorAll('input[name="source"]').forEach((i) => { i.onchange = () => setSource(i.value); });
+  $('copy-all').onclick = () => {
+    const list = currentList();
+    copyText(recordsToPhhs(list), `Скопировано: ${handsWord(list.length)}`);
+  };
+}
+
+// ---------- Вкладки, сохранение, запуск ----------
+
+function showTab(tab) {
+  app.tab = tab;
+  for (const t of ['game', 'match', 'hands']) {
+    $('tab-' + t).setAttribute('aria-selected', String(t === tab));
+    $('tab-' + t).tabIndex = t === tab ? 0 : -1;
+    $('view-' + t).hidden = t !== tab;
+  }
+  if (tab === 'hands') drawList();
+}
+
+function bindTabs() {
+  const tabs = ['game', 'match', 'hands'];
+  tabs.forEach((t, i) => {
+    $('tab-' + t).onclick = () => { if (t === 'hands' && window.innerWidth < 900) closeReplay(); showTab(t); };
+    $('tab-' + t).onkeydown = (e) => {
+      const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? 2 : 0;
+      if (!d) return;
+      const next = tabs[(i + d) % 3];
+      showTab(next);
+      $('tab-' + next).focus();
+    };
+  });
+}
+
+/** Всё нужное, чтобы продолжить после перезагрузки страницы, включая незаконченную раздачу. */
+function snapshot() {
+  const g = game.hand && {
+    button: game.button, done: game.done,
+    record: recordHand(game.hand, { names: game.names, hero: game.heroSeat, extras: game.extras }),
+  };
+  return {
+    v: 1, tab: app.tab, settings: app.settings, scores: app.scores, nextId: app.nextId,
+    hands: app.hands.slice(-STORE_HANDS), matchHands: app.matchHands, matchResult: app.matchResult, game: g,
+  };
+}
+
+async function restoreGame(g) {
+  const { seats } = app.settings;
+  const r = g.record;
+  if (!r || r.start.length !== seats || !(g.button >= 0 && g.button < seats)) throw new Error('нет раздачи');
+  const hand = replayRecord(r);
+  const token = ++game.token;
+  game.bots = await seatBots();
+  game.button = g.button;
+  setHand(hand, r.acts.map((a) => (a.p || a.n || a.e ? { probs: a.p, note: a.n, error: a.e } : null)));
+  game.done = !!g.done;
+  await pump(token);
+}
+
+async function start(saved) {
+  if (game.started) return;
+  game.started = true;
+  const s = saved && saved.v === 1 ? saved : null;
+  app.settings = cleanSettings(s ? s.settings : store.read('pz-settings', null));
+  loadHistory(s || store.read('pz-history', null));
+  if (s) {
+    app.matchHands = (s.matchHands || []).filter(validRecord);
+    app.matchResult = s.matchResult || null;
+  }
+  bindTabs();
+  bindGame();
+  bindSettings();
+  bindMatch();
+  bindHands();
+  if (app.matchResult) {
+    try { drawMatch(app.matchResult); } catch { $('match-result').hidden = true; }
+  }
+  showTab(s && ['game', 'match', 'hands'].includes(s.tab) ? s.tab : 'game');
+  try {
+    if (!s || !s.game) throw new Error('нет раздачи');
+    await restoreGame(s.game);
+  } catch {
+    game.bots = [];
+    await newHand({ instant: true });
+  }
+}
+
+window.claude?.hot?.snapshot?.(() => JSON.parse(JSON.stringify(snapshot())));
+if (window.claude?.hot?.ready) window.claude.hot.ready(start);
+else start(window.claude?.hot?.data ?? {});
+
+})();
+</script>
+</body>
+</html>
