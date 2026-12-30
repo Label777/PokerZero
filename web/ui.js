@@ -4,6 +4,7 @@ import {
   cardToText, cardsFromText, CATEGORIES,
 } from './engine.js';
 import { BOTS, botById, askBot } from './bots.js';
+import { browserWorkers, seatBot } from './isolate.js';
 import { runMatch, RunningStats, MIN_PAIRS } from './match.js';
 import { recordToPhh, recordsToPhhs } from './phh.js';
 
@@ -12,6 +13,9 @@ const BB = 100;
 const KEEP_HANDS = 200; // в памяти
 const STORE_HANDS = 60; // между визитами
 const ENOUGH_HANDS = 1000;
+const KEEP_COUNTED = 500; // сколько последних раздач помнить как посчитанные
+const FRESH_MS = 30000; // сколько следить, не затёрла ли другая вкладка нашу запись
+const MAX_DECK = 2 ** 33 - 1; // больше нельзя: номер набора и номер расклада вместе должны быть точным целым
 
 // ---------- Мелочи ----------
 
@@ -80,8 +84,15 @@ const store = {
   read(key, fallback) {
     try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
   },
-  write(key, value) {
-    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* страница работает и без памяти */ }
+  text(key) {
+    try { return localStorage.getItem(key); } catch { return null; }
+  },
+  write(key, value) { return this.writeText(key, JSON.stringify(value)); },
+  writeText(key, text) {
+    try {
+      localStorage.setItem(key, text);
+      return true;
+    } catch { return false; } // страница работает и без памяти
   },
 };
 
@@ -115,6 +126,10 @@ const app = {
   matchHands: [],
   matchResult: null,
   nextId: 1,
+  counted: [], // ключи раздач, уже вошедших в счёт, общие для всех вкладок
+  fresh: [], // свои недавние раздачи {key, score, net, savedAt}: вернём их, если другая вкладка затёрла запись
+  lastText: null, // что лежало в памяти браузера, когда мы читали или писали последний раз
+  saved: true, // удалась ли последняя запись в память браузера
 };
 
 const MIXES = { 6: ['math', 'tight', 'caller', 'math', 'tight'], 2: ['math'] };
@@ -138,18 +153,76 @@ function validRecord(r) {
   } catch { return false; }
 }
 
+/** Раздачу узнаём по картам: одинаковых раскладов двух или шести рук со всей доской не бывает. */
+const handKey = (r) => r.holes.join('') + r.board;
+
+/** Счёт и список посчитанного берёт из data целиком, раздачи добавляет к тем, что уже есть. */
 function loadHistory(data) {
   if (!data || !Array.isArray(data.hands)) return;
-  app.hands = data.hands.filter(validRecord).slice(-KEEP_HANDS);
+  const have = new Set(app.hands.map(handKey));
+  const extra = data.hands.filter((r) => validRecord(r) && !have.has(handKey(r)));
+  app.hands = app.hands.concat(extra).sort((x, y) => x.id - y.id).slice(-KEEP_HANDS);
+  app.scores = {};
   for (const [k, s] of Object.entries(data.scores || {})) {
     if (s && s.n > 0 && [s.n, s.mean, s.m2].every(Number.isFinite)) app.scores[k] = { n: s.n, mean: s.mean, m2: s.m2 };
   }
-  app.nextId = Math.max(1, ...app.hands.map((h) => h.id + 1), Number(data.nextId) || 1);
+  app.counted = Array.isArray(data.counted) ? data.counted.filter((k) => typeof k === 'string').slice(-KEEP_COUNTED) : [];
+  app.nextId = Math.max(app.nextId, ...app.hands.map((h) => h.id + 1), Number(data.nextId) || 1);
+}
+
+function addToScore({ key, score, net }) {
+  const s = Object.assign(new RunningStats(), app.scores[score]);
+  s.add(net);
+  app.scores[score] = { n: s.n, mean: s.mean, m2: s.m2 };
+  app.counted = app.counted.concat(key).slice(-KEEP_COUNTED);
+}
+
+/**
+ * Подхватывает то, что записала другая вкладка. Счёт в памяти браузера главный, но если в нём нет нашей
+ * только что сыгранной раздачи (вкладки записали одновременно), она добавляется снова.
+ * Возвращает true, если пришлось добавлять.
+ */
+function syncHistory() {
+  const text = store.text('pz-history');
+  if (!text || text === app.lastText) return false;
+  let data = null;
+  try { data = JSON.parse(text); } catch { /* испорченную запись заменим своей */ }
+  app.lastText = text;
+  if (!data || !Array.isArray(data.hands)) return false;
+  loadHistory(data);
+  app.fresh = app.fresh.filter((f) => !f.savedAt || Date.now() - f.savedAt < FRESH_MS);
+  const lost = app.fresh.filter((f) => !app.counted.includes(f.key)
+    && !data.hands.some((r) => validRecord(r) && handKey(r) === f.key));
+  for (const f of lost) {
+    addToScore(f);
+    const own = app.hands.find((r) => handKey(r) === f.key);
+    if (own && app.hands.some((r) => r !== own && r.id === own.id)) own.id = app.nextId++;
+  }
+  return lost.length > 0;
 }
 
 function saveAll() {
+  syncHistory();
   store.write('pz-settings', app.settings);
-  store.write('pz-history', { hands: app.hands.slice(-STORE_HANDS), scores: app.scores, nextId: app.nextId });
+  const text = JSON.stringify({
+    hands: app.hands.slice(-STORE_HANDS), scores: app.scores, nextId: app.nextId, counted: app.counted, game: currentGame(),
+  });
+  app.saved = store.writeText('pz-history', text);
+  if (!app.saved) return;
+  app.lastText = text;
+  for (const f of app.fresh) f.savedAt ||= Date.now();
+}
+
+/** Другая вкладка что-то записала. */
+function onOtherTab(e) {
+  if (e.key !== 'pz-history' || !game.hand) return;
+  const before = JSON.stringify(app.scores[scoreKey()]);
+  // Пауза случайная, чтобы две вкладки не затирали друг друга в ногу.
+  if (syncHistory()) setTimeout(saveAll, 20 + Math.random() * 200);
+  if (!game.done && app.counted.includes(game.key)) game.elsewhere = true;
+  if (JSON.stringify(app.scores[scoreKey()]) === before) return;
+  drawGame(game.revealed);
+  if (app.tab === 'hands' && !review.record) drawList();
 }
 
 // ---------- Рисование стола (игра и просмотр) ----------
@@ -256,13 +329,34 @@ function outcomeText(hand, names, hero) {
 
 const game = {
   token: 0, hand: null, names: [], extras: [], button: 0, bots: [], heroSeat: 0,
-  skip: false, boardLen: null, done: false, drawn: null, errors: [], started: false,
+  skip: false, boardLen: null, drawn: null, errors: [], started: false,
+  key: '', // карты раздачи, по ним она узнаётся в других вкладках
+  done: false, // исход решён и записан
+  revealed: false, // и показан: после олл-ина карты открываются по одной
+  before: null, // счёт до раздачи, пока карты ещё открываются
+  elsewhere: false, // эту же раздачу уже доиграла другая вкладка
 };
 
 /** Индекс места за столом (0: вы) для места раздачи p. */
 const tableIndex = (p) => (game.button + 1 + p) % game.hand.n;
 
-async function seatBots() {
+/** Способ открыть отдельную среду для бота или null, если Worker недоступен. */
+const workerOpener = (() => {
+  let open;
+  return () => {
+    if (open === undefined) {
+      const core = document.getElementById('core');
+      open = core && typeof Worker === 'function' ? browserWorkers(core.textContent) : null;
+    }
+    return open;
+  };
+})();
+
+/**
+ * Каждый соперник работает в своём Worker: зависший бот обрывается по времени и не видит чужой памяти.
+ * Среды запускаются в фоне, поэтому стол появляется сразу.
+ */
+function seatBots() {
   const { seats, bot } = app.settings;
   const ids = bot === 'mix' ? MIXES[seats] : new Array(seats - 1).fill(bot);
   const total = {};
@@ -273,15 +367,18 @@ async function seatBots() {
     const def = botById(id);
     seen[id] = (seen[id] || 0) + 1;
     const name = def.name + (total[id] > 1 ? ' ' + seen[id] : '');
-    let brain;
-    try {
-      brain = await def.create({ random: Math.random, seats, iterations: 1500 });
-    } catch (e) {
-      brain = { act: () => { throw new Error('не запустился: ' + (e && e.message)); } };
-    }
+    const [seed, stream] = freshSeed();
+    const brain = seatBot(def, {
+      seed, stream, seats, options: { iterations: 1500 }, open: workerOpener(), always: true,
+    }).catch((e) => ({ act: () => { throw e; } }));
     bots.push({ name, brain });
   }
   return bots;
+}
+
+function dismissBots() {
+  for (const b of game.bots) b.brain.then((brain) => brain.close?.());
+  game.bots = [];
 }
 
 function freshSeed() {
@@ -294,21 +391,24 @@ async function newHand({ instant = false } = {}) {
   const token = ++game.token;
   const n = app.settings.seats;
   if (!game.bots.length) {
-    const bots = await seatBots();
-    if (token !== game.token) return;
-    game.bots = bots;
+    game.bots = seatBots();
     // Первая раздача: вы на кнопке, поэтому соперники уже успели походить.
     game.button = 0;
   } else game.button = (game.button + 1) % n;
   const [seed, stream] = freshSeed();
   const { holes, board } = dealCards(makeRng(seed, stream), n);
   setHand(new Hand({ stacks: new Array(n).fill(STACK), holes, board }), []);
+  saveAll();
+  if (instant) drawGame();
   await pump(token, instant);
 }
 
 function setHand(hand, extras) {
   const n = hand.n;
-  Object.assign(game, { hand, extras, skip: false, boardLen: null, done: false, errors: [] });
+  Object.assign(game, {
+    hand, extras, skip: false, boardLen: null, errors: [], done: false, revealed: false, before: null, elsewhere: false,
+    key: hand.holes.flat().concat(hand.runout).map(cardToText).join(''),
+  });
   game.names = hand.holes.map((_, p) => {
     const t = (game.button + 1 + p) % n;
     return t === 0 ? 'Вы' : game.bots[t - 1].name;
@@ -328,7 +428,7 @@ async function pump(token, instant = false) {
       if (token !== game.token) return;
     }
     const lenBefore = hand.boardLength;
-    const answer = await askBot(game.bots[tableIndex(p) - 1].brain, observe(hand, p), hand);
+    const answer = await askBot(await game.bots[tableIndex(p) - 1].brain, observe(hand, p), hand);
     if (token !== game.token) return;
     hand.apply(answer.action);
     game.extras.push(answer);
@@ -336,10 +436,18 @@ async function pump(token, instant = false) {
       game.errors.push(`${game.names[p]}: ${answer.error}`);
       console.warn(`Бот «${game.names[p]}» ошибся: ${answer.error}`);
     }
-    if (hand.over) await runOut(token, lenBefore, instant);
+    if (hand.over) {
+      finishHand();
+      await runOut(token, lenBefore, instant);
+    } else saveAll();
   }
   if (token !== game.token) return;
-  if (hand.over) finishHand();
+  if (hand.over) {
+    finishHand();
+    game.revealed = true;
+    game.before = null;
+    saveAll();
+  }
   drawGame(true);
 }
 
@@ -359,16 +467,24 @@ async function runOut(token, from, instant) {
   game.boardLen = null;
 }
 
+/**
+ * Записывает раздачу в счёт и журнал, как только решений больше нет, ещё до открытия оставшихся карт:
+ * смена соперников, закрытая страница или вторая вкладка её уже не потеряют.
+ */
 function finishHand() {
   if (game.done) return;
   game.done = true;
-  const { hand, names, extras, heroSeat } = game;
-  const record = recordHand(hand, { names, hero: heroSeat, extras, id: app.nextId++ });
-  app.hands.push(record);
-  if (app.hands.length > KEEP_HANDS) app.hands.shift();
-  const s = Object.assign(new RunningStats(), app.scores[scoreKey()]);
-  s.add(inBb(hand.net()[heroSeat]));
-  app.scores[scoreKey()] = { n: s.n, mean: s.mean, m2: s.m2 };
+  syncHistory();
+  game.before = scoreParts();
+  const { hand, names, extras, heroSeat, key } = game;
+  if (game.elsewhere || app.counted.includes(key) || app.hands.some((r) => handKey(r) === key)) game.elsewhere = true;
+  else {
+    app.hands.push(recordHand(hand, { names, hero: heroSeat, extras, id: app.nextId++ }));
+    if (app.hands.length > KEEP_HANDS) app.hands.shift();
+    const f = { key, score: scoreKey(), net: inBb(hand.net()[heroSeat]), savedAt: 0 };
+    app.fresh.push(f);
+    addToScore(f);
+  }
   saveAll();
 }
 
@@ -379,7 +495,9 @@ async function heroAct(action) {
   const lenBefore = hand.boardLength;
   hand.apply(action);
   game.extras.push(null);
-  if (hand.over) {
+  if (!hand.over) saveAll();
+  else {
+    finishHand();
     await runOut(token, lenBefore, false);
     if (token !== game.token) return;
   }
@@ -393,7 +511,14 @@ function scoreParts() {
   return { n: s.n, total: s.mean * s.n, per100: s.mean * 100, half: s.halfWidth() * 100 };
 }
 
-function scoreNote({ n, per100, half }) {
+const ELSEWHERE = 'Эту раздачу уже доиграла другая вкладка: в счёт и журнал вошёл тот исход.';
+const UNSAVED = 'Браузер не даёт сохранять: если закрыть или обновить страницу, счёт и незаконченная раздача пропадут.';
+
+function scoreNote(s) {
+  return app.saved ? sampleNote(s) : `${UNSAVED} ${sampleNote(s)}`;
+}
+
+function sampleNote({ n, per100, half }) {
   if (n === 0) return 'Счёт начнётся после первой доигранной раздачи.';
   if (n < ENOUGH_HANDS) {
     return `Выборка мала: за ${handsWord(n).replace('раздача', 'раздачу')} исход решает везение. Судить можно хотя бы после ${chips(ENOUGH_HANDS)}.`;
@@ -407,7 +532,7 @@ function drawGame(settled = false) {
   if (!hand) return;
   const over = hand.over && game.boardLen === null;
   const allIn = hand.over && hand.showdown;
-  const s = scoreParts();
+  const s = game.before ?? scoreParts();
   const view = {
     hand, names, bottom: heroSeat, key: hand,
     open: (p) => p === heroSeat || (allIn && !hand.folded[p]),
@@ -416,7 +541,8 @@ function drawGame(settled = false) {
     turn: hand.over ? -1 : hand.actor,
     corner: [
       el('div', { class: 'corner left num' }, el('div', {}, handsWord(s.n)),
-        el('strong', {}, `${signed(s.total)} bb`), el('div', {}, `${signed(s.per100, 0)} bb/100`)),
+        el('strong', {}, `${signed(s.total)} bb`), el('div', {}, `${signed(s.per100, 0)} bb/100`),
+        app.saved ? null : el('div', { class: 'nosave' }, 'не сохраняется')),
       el('div', { class: 'corner right' }, el('button', { class: 'btn', type: 'button', id: 'open-settings', onclick: openSettings }, 'Настройки')),
     ],
   };
@@ -480,7 +606,8 @@ function drawPanel(over) {
     const s = scoreParts();
     $('after-score').textContent = net > 0 ? `Вы выиграли ${signed(inBb(net)).slice(1)} bb` : net < 0 ? `Вы проиграли ${signed(inBb(net)).slice(1)} bb` : 'Вы остались при своих';
     $('after-why').textContent = outcomeText(hand, game.names, heroSeat);
-    $('after-note').textContent = scoreNote(s);
+    $('after-note').textContent = game.elsewhere ? `${ELSEWHERE} ${scoreNote(s)}` : scoreNote(s);
+    $('after-note').classList.toggle('unsaved', !app.saved);
   }
 }
 
@@ -570,7 +697,7 @@ function bindGame() {
   $('do-raise').onclick = () => heroAct({ type: 'raise', amount: sizing.amount });
   $('do-skip').onclick = () => { game.skip = true; $('do-skip').disabled = true; };
   $('do-next').onclick = () => newHand();
-  $('do-review').onclick = () => { showTab('hands'); setSource('game'); openReplay(app.hands[app.hands.length - 1]); };
+  $('do-review').onclick = () => { showTab('hands'); setSource('game'); openReplay(app.hands.find((r) => handKey(r) === game.key) ?? app.hands[app.hands.length - 1]); };
   document.querySelectorAll('[data-preset]').forEach((b) => {
     b.onclick = () => { setAmount(presetAmount(b.dataset.preset)); drawAmount(); };
   });
@@ -618,30 +745,45 @@ function bindSettings() {
     app.settings = next;
     saveAll();
     if (reseat) {
-      game.bots = [];
+      dismissBots();
       newHand({ instant: true });
     }
   });
   $('reset-score').onclick = () => {
+    syncHistory();
     delete app.scores[scoreKey()];
+    app.fresh = app.fresh.filter((f) => f.score !== scoreKey());
+    if (game.before) game.before = scoreParts();
     saveAll();
-    drawGame(game.done);
+    drawGame(game.revealed);
     toast('Счёт против этих соперников обнулён');
   };
 }
 
 // ---------- Матч ботов ----------
 
-const match = { worker: null, running: false, last: null, stop: false, killer: 0 };
+const match = { worker: null, running: false, last: null, stop: false, killer: 0, typed: false };
+
+/** Случайный десятизначный номер набора карт для нового матча. */
+function randomDeck() {
+  const a = new Uint32Array(2);
+  let deck;
+  do {
+    crypto.getRandomValues(a);
+    deck = (a[0] & 1) * 2 ** 32 + a[1];
+  } while (deck < 1e9);
+  return deck;
+}
 
 /** Запускает матч в Worker из blob-адреса; если его запретили, считает на странице с паузами. */
 function startMatch(config, onProgress, onDone, onFail) {
   const inPage = () => {
     match.worker = null;
-    runMatch({ ...config, everyMs: 40, onProgress, shouldStop: () => match.stop }).then(onDone, onFail);
+    runMatch({ ...config, everyMs: 40, onProgress, shouldStop: () => match.stop, open: workerOpener() }).then(onDone, onFail);
   };
   const core = document.getElementById('core');
-  if (!core) return inPage();
+  // Боты с памятью считают каждый в своём Worker, а сам матч тогда ведёт страница.
+  if (!core || ![config.a, config.b].every((id) => botById(id).stateless)) return inPage();
   let alive = false;
   try {
     const glue = `
@@ -687,14 +829,16 @@ function bindMatch() {
       b.available ? b.name : `${b.name} (после этапа 4)`)));
     $(id).value = value;
   }
+  $('match-seed').value = String(randomDeck());
+  $('match-seed').oninput = () => { match.typed = true; };
   $('match-form').onsubmit = (e) => {
     e.preventDefault();
     if (match.running) return;
     const text = $('match-seed').value.trim();
     const problem = $('match-problem');
     problem.hidden = true;
-    if (!/^\d{1,9}$/.test(text)) {
-      problem.textContent = 'Номер набора карт: целое число от 0 до 999999999.';
+    if (!/^\d{1,10}$/.test(text) || Number(text) > MAX_DECK) {
+      problem.textContent = `Номер набора карт: целое число от 0 до ${MAX_DECK}.`;
       problem.hidden = false;
       $('match-seed').focus();
       return;
@@ -744,6 +888,8 @@ function endMatch(r) {
   clearTimeout(match.killer);
   match.running = false;
   setMatchButtons();
+  // Следующему матчу новые карты, если номер не вписан вручную. Номер сыгранного остаётся в результате.
+  if (!match.typed) $('match-seed').value = String(randomDeck());
   app.matchHands = r.recent || [];
   const { recent, ...rest } = r;
   app.matchResult = rest;
@@ -955,15 +1101,19 @@ function bindTabs() {
   });
 }
 
-/** Всё нужное, чтобы продолжить после перезагрузки страницы, включая незаконченную раздачу. */
-function snapshot() {
-  const g = game.hand && {
-    button: game.button, done: game.done,
+/** Текущая раздача вместе с составом соперников, чтобы её можно было доиграть. */
+function currentGame() {
+  return game.hand && {
+    key: scoreKey(), button: game.button, done: game.done, revealed: game.revealed,
     record: recordHand(game.hand, { names: game.names, hero: game.heroSeat, extras: game.extras }),
   };
+}
+
+/** Всё нужное, чтобы продолжить после перезагрузки страницы, включая незаконченную раздачу. */
+function snapshot() {
   return {
     v: 1, tab: app.tab, settings: app.settings, scores: app.scores, nextId: app.nextId,
-    hands: app.hands.slice(-STORE_HANDS), matchHands: app.matchHands, matchResult: app.matchResult, game: g,
+    counted: app.counted, fresh: app.fresh, hands: app.hands.slice(-STORE_HANDS), matchHands: app.matchHands, matchResult: app.matchResult, game: currentGame(),
   };
 }
 
@@ -971,12 +1121,14 @@ async function restoreGame(g) {
   const { seats } = app.settings;
   const r = g.record;
   if (!r || r.start.length !== seats || !(g.button >= 0 && g.button < seats)) throw new Error('нет раздачи');
+  if (g.key !== undefined && g.key !== scoreKey()) throw new Error('раздача с другими соперниками');
   const hand = replayRecord(r);
   const token = ++game.token;
-  game.bots = await seatBots();
+  game.bots = seatBots();
   game.button = g.button;
   setHand(hand, r.acts.map((a) => (a.p || a.n || a.e ? { probs: a.p, note: a.n, error: a.e } : null)));
   game.done = !!g.done;
+  saveAll();
   await pump(token);
 }
 
@@ -985,8 +1137,10 @@ async function start(saved) {
   game.started = true;
   const s = saved && saved.v === 1 ? saved : null;
   app.settings = cleanSettings(s ? s.settings : store.read('pz-settings', null));
-  loadHistory(s || store.read('pz-history', null));
+  const kept = s || store.read('pz-history', null);
+  loadHistory(kept);
   if (s) {
+    app.fresh = Array.isArray(s.fresh) ? s.fresh : [];
     app.matchHands = (s.matchHands || []).filter(validRecord);
     app.matchResult = s.matchResult || null;
   }
@@ -995,15 +1149,23 @@ async function start(saved) {
   bindSettings();
   bindMatch();
   bindHands();
+  window.addEventListener('storage', onOtherTab);
   if (app.matchResult) {
     try { drawMatch(app.matchResult); } catch { $('match-result').hidden = true; }
   }
   showTab(s && ['game', 'match', 'hands'].includes(s.tab) ? s.tab : 'game');
   try {
-    if (!s || !s.game) throw new Error('нет раздачи');
-    await restoreGame(s.game);
+    if (!kept || !kept.game) throw new Error('нет раздачи');
+    if (!s && kept.game.done === true && kept.game.revealed !== false && kept.game.key === scoreKey() && kept.game.button >= 0 && kept.game.button < app.settings.seats) {
+      // Прошлая раздача доиграна и уже в счёте: сдаём следующую, кнопка идёт дальше по кругу.
+      game.bots = seatBots();
+      game.button = kept.game.button;
+      await newHand({ instant: true });
+      return;
+    }
+    await restoreGame(kept.game);
   } catch {
-    game.bots = [];
+    dismissBots();
     await newHand({ instant: true });
   }
 }

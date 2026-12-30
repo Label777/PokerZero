@@ -327,25 +327,27 @@ function createMath({ random, iterations = 300 }) {
 // ---------- Список ботов ----------
 
 /**
+ * stateless: true значит, что бот ничего не хранит между ходами: ответ зависит только от obs и random.
+ * Это проверяет test/isolation.mjs. Без пометки бот всегда работает в отдельной среде (isolate.js).
  * available: false показывает бота в списке, но выбрать его нельзя.
  * Чтобы подключить Poker Zero, замените его запись на available: true и create().
  * create({ random, seats }) может вернуть промис: например, пока загружается WASM.
  */
 export const BOTS = [
   {
-    id: 'math', name: 'Матчастый', simple: true, available: true, create: createMath,
+    id: 'math', name: 'Матчастый', simple: true, stateless: true, available: true, create: createMath,
     about: 'Перебирает случайные продолжения, сравнивает шанс выиграть с ценой колла, иногда блефует.',
   },
   {
-    id: 'tight', name: 'Тайтовый', simple: true, available: true, create: createTight,
+    id: 'tight', name: 'Тайтовый', simple: true, stateless: true, available: true, create: createTight,
     about: 'Играет мало рук по таблице, после флопа ставит только с готовой комбинацией.',
   },
   {
-    id: 'caller', name: 'Коллер', simple: true, available: true, create: createCaller,
+    id: 'caller', name: 'Коллер', simple: true, stateless: true, available: true, create: createCaller,
     about: 'Уравнивает любую ставку, сам не повышает.',
   },
   {
-    id: 'random', name: 'Случайный', simple: true, available: true, create: createRandom,
+    id: 'random', name: 'Случайный', simple: true, stateless: true, available: true, create: createRandom,
     about: 'Ходит наугад. Нужен для проверки, что стол и другие боты работают.',
   },
   {
@@ -377,18 +379,21 @@ function cleanProbs(probs) {
 /**
  * Спрашивает бота и проверяет ответ. Ошибка, долгий ответ или недопустимый ход
  * заменяются на чек, а если чека нет, на пас. Причина возвращается в error.
- * Бесконечный цикл внутри бота прервать нельзя: тяжёлый бот должен считать в своём Worker.
+ * Бот в отдельной среде (isolate.js) при этом обрывается и запускается заново. Время запуска в лимит не входит.
  */
 export async function askBot(bot, obs, hand, timeoutMs = 5000) {
   const fallback = { type: hand.legal().canCheck ? 'check' : 'fold' };
-  const t0 = performance.now();
+  let t0 = 0;
   let timer;
   let error = '';
   let answer = null;
+  let expired = false;
   try {
+    if (bot.ready) await bot.ready;
     const late = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`не ответил за ${timeoutMs / 1000} с`)), timeoutMs);
+      timer = setTimeout(() => { expired = true; reject(new Error(`не ответил за ${timeoutMs / 1000} с`)); }, timeoutMs);
     });
+    t0 = performance.now();
     answer = await Promise.race([bot.act(obs), late]);
     if (performance.now() - t0 > timeoutMs) throw new Error(`не ответил за ${timeoutMs / 1000} с`);
     if (!answer || typeof answer !== 'object') throw new Error('не прислал ход');
@@ -402,6 +407,7 @@ export async function askBot(bot, obs, hand, timeoutMs = 5000) {
     };
   } catch (e) {
     error = String((e && e.message) || e).slice(0, 200);
+    if (expired && bot.restart) bot.restart();
   } finally {
     clearTimeout(timer);
   }

@@ -1,6 +1,8 @@
 import { count } from './helpers.mjs';
 await import('./rules.mjs');
 await import('./bots.mjs');
+await import('./isolation.mjs');
+await import('./browser.mjs');
 console.log('Случайные раздачи');
 await import('./fuzz.mjs');
 console.log('Раздачи Pluribus');

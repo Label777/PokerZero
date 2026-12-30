@@ -197,6 +197,7 @@ h3 { font-size: 18px; font-weight: 700; }
 .status { min-height: 24px; line-height: 24px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .status.bad { color: #9c1624; font-weight: 600; white-space: normal; line-height: 20px; }
 .panel:has(.status.bad:not([hidden])) { height: auto; min-height: 214px; }
+.panel:has(.unsaved) { height: auto; min-height: 214px; }
 .size { display: grid; gap: 8px; }
 .presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .presets button {
@@ -292,6 +293,7 @@ textarea { width: 100%; min-height: 220px; padding: 10px; border: 1.5px solid va
   .size, .amount { gap: 4px 12px; }
   .replay .panel { height: 230px; }
   .blinds { display: none; }
+  .corner:has(.nosave) > :first-child { display: none; }
   .p2, .p4 { top: 21%; } .middle { top: 50%; gap: 4px; }
   .p1, .p5 { top: 63%; }
   /* Мало высоты: за шестью местами остаётся одно число, слово «колл» или «рейз» не помещается */
@@ -392,8 +394,8 @@ textarea { width: 100%; min-height: 220px; padding: 10px; border: 1.5px solid va
         <label>Раздач <select id="match-hands">
           <option value="1000">1 000</option><option value="5000">5 000</option>
           <option value="20000">20 000</option><option value="100000">100 000</option></select></label>
-        <label>Номер набора карт <input class="field num" id="match-seed" inputmode="numeric" autocomplete="off" value="1"></label>
-        <p class="hint" style="grid-column:1/-1">С тем же номером боты получат те же карты, и матч можно повторить. Poker Zero появится в списке после этапа 4.</p>
+        <label>Номер набора карт <input class="field num" id="match-seed" inputmode="numeric" autocomplete="off"></label>
+        <p class="hint" style="grid-column:1/-1">С тем же номером боты получат те же карты, и матч можно повторить. Для нового матча номер выбирается случайно. Poker Zero появится в списке после этапа 4.</p>
         <button class="btn main" id="match-start" type="submit">Начать матч</button>
         <button class="btn" id="match-stop" type="button" disabled>Стоп</button>
       </form>

@@ -121,6 +121,39 @@ test('против олл-ина единственного соперника �
   assert.equal(h.legal().canRaise, false);
   assert.equal(h.legal().callAmount, 2900);
 });
+test('рейз запрещён, если никто не может поставить больше текущей ставки', () => {
+  // Большой блайнд короткий: после полного колла ему нечем ответить на рейз.
+  const h = hand([5000, 80, 5000], many(3)); // ставка 100, у места 1 в олл-ине 80
+  play(h, f); // кнопка спасовала
+  assert.equal(h.actor, 0);
+  assert.deepEqual([h.legal().callAmount, h.legal().canRaise], [50, false]);
+  // Соперник с фишками, но его ставка вместе со стеком меньше текущей: малый блайнд 50 + 30 против 100.
+  const g = hand([80, 100, 5000], many(3));
+  assert.deepEqual([g.actor, g.stacks[0] > 0, g.legal().canRaise], [2, true, false]);
+  assert.throws(() => g.apply(r(5000)), /повышать сейчас нельзя/);
+  // Ровно текущая ставка: 50 + 50 против 100. Уравнять он может, ответить на рейз нечем.
+  const e = hand([100, 100, 5000], many(3));
+  assert.deepEqual([e.bets[0] + e.stacks[0], e.currentBet, e.stacks[0] > 0], [100, 100, true]);
+  assert.deepEqual([e.actor, e.legal().callAmount, e.legal().canRaise], [2, 100, false]);
+  assert.throws(() => e.apply(r(5000)), /повышать сейчас нельзя/);
+  // На одну фишку больше текущей ставки уже достаточно, верхняя граница остаётся полным стеком.
+  const k = hand([101, 100, 5000], many(3));
+  assert.deepEqual([k.legal().canRaise, k.legal().minRaiseTo, k.legal().maxRaiseTo], [true, 200, 5000]);
+});
+test('неверные стеки и блайнды не принимаются', () => {
+  const holes = many(2);
+  const mk = (stacks, blinds, unit) => () => new Hand({ stacks, holes, board: BOARD, blinds, unit });
+  const ok = [1000, 1000];
+  for (const s of [[1000, 0], [1000, -5], [1000, 10.5], ['1000', 1000], [1000, NaN], [1000, Infinity], [1000, null], [1000, undefined], [1000, 1000n], [, 1000], [2 ** 53, 5], [2 ** 53 - 1, 5]]) {
+    assert.throws(mk(s), Error, String(s));
+  }
+  for (const b of [[-50, 100], [50, -100], [0, 0], [150, 100], [50.5, 100], ['50', 100], [50, '100'], [NaN, 100], [50, Infinity], [50], []]) {
+    assert.throws(mk(ok, b), Error, String(b));
+  }
+  for (const u of [0, -1, NaN, '1']) assert.throws(mk(ok, [50, 100], u), Error, String(u));
+  mk(ok, [0, 100])();
+  mk([1000.5, 1000], [50, 100], 0.5)();
+});
 test('неуравненная часть ставки возвращается', () => {
   const h = hand([1000, 10000], deal('AsAh', 'KsKh'), BOARD);
   play(h, r(10000), c);

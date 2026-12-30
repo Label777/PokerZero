@@ -171,7 +171,8 @@ export class IllegalAction extends Error {}
  *   только олл-ином. Короткий олл-ин минимальную прибавку не меняет.
  * - Уже ходивший игрок может снова повысить, только если с его хода ставка выросла в сумме
  *   хотя бы на полный рейз.
- * - Пас возможен только против ставки. Рейз возможен, только если фишки есть ещё у кого-то.
+ * - Пас возможен только против ставки. Рейз возможен, только если хотя бы один соперник в раздаче
+ *   может поставить больше текущей ставки; иначе рейз ничем не отличался бы от колла.
  * - Никем не уравненная часть ставки возвращается.
  * - Лишние фишки при дележе идут по одной победителям, начиная с первого слева от кнопки.
  */
@@ -179,8 +180,16 @@ export class Hand {
   constructor({ stacks, holes, board, blinds = [50, 100], unit = 1 }) {
     const n = stacks.length;
     if (n < 2 || n > 9) throw new Error('За столом должно быть от 2 до 9 игроков');
-    if (stacks.some((s) => !(s > 0))) throw new Error('У каждого игрока должны быть фишки');
-    if (!(blinds[1] > 0) || blinds[0] > blinds[1]) throw new Error('Неверные блайнды');
+    if (typeof unit !== 'number' || !(unit > 0) || !Number.isFinite(unit)) throw new Error('Неверная наименьшая фишка');
+    const isAmount = (x) => typeof x === 'number' && x >= 0 && Number.isSafeInteger(x / unit);
+    // Array.from, а не some: пропуски в массиве тоже должны проверяться.
+    if (!Array.from(stacks).every((s) => isAmount(s) && s > 0)) {
+      throw new Error('Стек каждого игрока: положительное число целых фишек');
+    }
+    if (!isAmount(stacks.reduce((a, b) => a + b, 0))) throw new Error('Слишком много фишек в игре');
+    if (!isAmount(blinds[0]) || !isAmount(blinds[1]) || blinds[1] === 0 || blinds[0] > blinds[1]) {
+      throw new Error('Блайнды: целые фишки, малый от 0 до большого, большой больше 0');
+    }
     this.n = n;
     this.unit = unit;
     this.blinds = [blinds[0], blinds[1]];
@@ -237,11 +246,13 @@ export class Hand {
     const toCall = Math.min(this.currentBet - this.bets[p], this.stacks[p]);
     const max = this.bets[p] + this.stacks[p];
     const reopened = !this.acted[p] || this.currentBet - this.betWhenActed[p] >= this.minIncrement;
-    let someoneElse = false;
+    // Есть ли соперник, который сможет уравнять хоть часть рейза сверх текущей ставки.
+    let answerable = false;
     for (let q = 0; q < this.n; q++) {
-      if (q !== p && !this.folded[q] && this.stacks[q] > 0) someoneElse = true;
+      if (q !== p && !this.folded[q] && this.stacks[q] > 0
+        && this.bets[q] + this.stacks[q] > this.currentBet) answerable = true;
     }
-    const canRaise = reopened && someoneElse && max > this.currentBet;
+    const canRaise = reopened && answerable && max > this.currentBet;
     return {
       canFold: toCall > 0,
       canCheck: toCall === 0,

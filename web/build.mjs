@@ -15,7 +15,7 @@ function plain(file) {
   return `// ===== ${file} =====\n${code}`;
 }
 
-const core = ['engine.js', 'bots.js', 'match.js', 'phh.js'].map(plain).join('\n');
+const core = ['engine.js', 'bots.js', 'isolate.js', 'match.js', 'phh.js'].map(plain).join('\n');
 const ui = `(() => {\n'use strict';\n${plain('ui.js')}\n})();\n`;
 new vm.Script(core, { filename: 'core' }); // проверка синтаксиса и повторов имён
 new vm.Script(ui, { filename: 'ui' });
