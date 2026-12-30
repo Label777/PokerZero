@@ -31,6 +31,39 @@ fn replays_a_heads_up_hand() {
     assert_eq!(heads_up("'p2 cbr 300', 'p1 f'").unwrap(), [900, 1100]);
 }
 
+/// Heads-up antes are listed in the same order as the blinds: the second one
+/// belongs to player 1. Expected stacks were obtained with PokerKit 0.7.9.
+#[test]
+fn heads_up_antes_follow_the_blinds() {
+    let run = |trimming: bool, antes: &str, actions: &str| {
+        let text = file("50, 100", "1000, 2000", &format!("{DEAL}{actions}"), "0, 0")
+            .replace("antes = [0, 0]", &format!("antes = [{antes}]"))
+            .replace("status = true", &format!("status = {trimming}"));
+        let hand = Hand::parse(&text).unwrap();
+        hand.replay(1).unwrap().final_stacks
+    };
+    assert_eq!(run(false, "0, 100", "'p2 f'"), [1050, 1950]);
+    assert_eq!(run(false, "100, 0", "'p2 f'"), [1150, 1850]);
+    assert_eq!(run(true, "0, 100", "'p2 f'"), [1050, 1950]);
+    let down = "'p2 cc', 'p1 cc', 'd db QsJh3s', 'p1 cc', 'p2 cc', 'd db 4s', 'p1 cc', 'p2 cc', \
+                'd db 5d', 'p1 cc', 'p2 cc'";
+    assert_eq!(run(false, "0, 100", down), [1100, 1900]);
+}
+
+#[test]
+fn deeply_nested_arrays_are_an_error() {
+    let nested = |n: usize| format!("a = {}{}\n", "[".repeat(n), "]".repeat(n));
+    let deep = |text: &str| match Hand::parse(text) {
+        Err(HandError::Parse(e)) => e.contains("nested deeper than 16 levels"),
+        r => panic!("{r:?}"),
+    };
+    assert!(deep(&format!("a={}", "[".repeat(300_000))));
+    assert!(deep(&nested(300_000)));
+    assert!(deep(&nested(17)));
+    // 16 levels are read; the file then fails for another reason.
+    assert!(!deep(&nested(16)));
+}
+
 #[test]
 fn reports_broken_hands() {
     let illegal = |a: &str| heads_up(a).unwrap_err().is_illegal_action();

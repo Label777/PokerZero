@@ -176,6 +176,10 @@ struct Reader<'a> {
     s: &'a str,
 }
 
+/// Deepest allowed nesting of arrays. The fields used here need one level; the
+/// limit keeps a damaged file from exhausting the stack of the recursive reader.
+const MAX_ARRAY_DEPTH: usize = 16;
+
 impl<'a> Reader<'a> {
     fn skip(&mut self) {
         loop {
@@ -217,7 +221,8 @@ impl<'a> Reader<'a> {
         Ok(word)
     }
 
-    fn value(&mut self) -> Result<Value, HandError> {
+    /// Reads a value inside `depth` open arrays.
+    fn value(&mut self, depth: usize) -> Result<Value, HandError> {
         self.skip();
         if let Some(q) = self.s.chars().next().filter(|c| *c == '"' || *c == '\'') {
             let body = &self.s[1..];
@@ -232,9 +237,14 @@ impl<'a> Reader<'a> {
             return Ok(Value::Text(text.to_string()));
         }
         if self.eat('[') {
+            if depth == MAX_ARRAY_DEPTH {
+                return Err(HandError::Parse(format!(
+                    "arrays are nested deeper than {MAX_ARRAY_DEPTH} levels"
+                )));
+            }
             let mut items = Vec::new();
             while !self.eat(']') {
-                items.push(self.value()?);
+                items.push(self.value(depth + 1)?);
                 if !self.eat(',') {
                     if self.eat(']') {
                         break;
@@ -276,7 +286,7 @@ impl Hand {
             if !r.eat('=') {
                 return r.fail("'='");
             }
-            let value = r.value()?;
+            let value = r.value(0)?;
             if fields.iter().any(|(k, _)| *k == key) {
                 return Err(HandError::Parse(format!("duplicate field {key}")));
             }
@@ -339,8 +349,13 @@ impl Hand {
                 "min_bet differs from the big blind".into(),
             ));
         }
-        // Heads-up files also list the small blind first, although player 1 is
-        // the big blind; `Config` handles that in the same way.
+        // Heads-up files list blinds and antes in the order small blind, big
+        // blind, although player 1 is the big blind. `Config` takes the blinds
+        // by role, but the antes by seat, so the antes have to be swapped.
+        let mut antes = conv(&self.antes)?;
+        if antes.len() == 2 {
+            antes.swap(0, 1);
+        }
         let mode = if self.ante_trimming {
             AnteMode::Matched
         } else {
@@ -348,7 +363,7 @@ impl Hand {
         };
         Ok(
             Config::new(&conv(&self.starting_stacks)?, blinds[0], blinds[1])?
-                .with_antes(&conv(&self.antes)?, mode)?,
+                .with_antes(&antes, mode)?,
         )
     }
 

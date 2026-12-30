@@ -3,6 +3,7 @@
 
 use pz_engine::*;
 
+#[derive(Clone)]
 struct Model {
     n: usize,
     start: Vec<Chips>,
@@ -74,11 +75,53 @@ impl Model {
             .max(self.bb);
         let open = self.acted_at[p].is_none_or(|i| cur - self.levels[i] >= full);
         let all_in = self.bet[p] + self.left(p);
-        let opponent = (0..self.n).any(|q| q != p && !self.folded[q] && self.left(q) > 0);
         LegalActions {
             to_call: (cur - self.bet[p]).min(self.left(p)),
-            raise_to: (open && opponent && all_in > cur)
+            raise_to: (open && self.can_be_matched(p) && all_in > cur)
                 .then(|| ((cur + full).min(all_in), all_in)),
+        }
+    }
+
+    /// Whether an opponent of `p` can bet more than the current bet.
+    fn can_be_matched(&self, p: usize) -> bool {
+        let cur = *self.levels.last().unwrap();
+        self.rivals(p)
+            .iter()
+            .any(|&q| self.bet[q] + self.left(q) > cur)
+    }
+
+    /// Opponents of `p` who are in the hand and have chips.
+    fn rivals(&self, p: usize) -> Vec<usize> {
+        (0..self.n)
+            .filter(|&q| q != p && !self.folded[q] && self.left(q) > 0)
+            .collect()
+    }
+
+    /// Checks that the rule behind `can_be_matched` costs nothing: at a spot
+    /// where it forbids raising, a raise to any size leads to the same final
+    /// stacks as a call, whatever the opponents do afterwards. They can only
+    /// fold or go all-in for less, so every continuation is tried.
+    fn assert_raise_is_pointless(&self, p: usize, ranks: &[HandRank; 9]) {
+        let rivals = self.rivals(p);
+        let cur = *self.levels.last().unwrap();
+        let all_in = self.bet[p] + self.left(p);
+        for to in [cur + 1, (cur + 1 + all_in) / 2, all_in] {
+            for folds in 0u32..1 << rivals.len() {
+                let end = [Action::Call, Action::RaiseTo(to)].map(|first| {
+                    let mut m = self.clone();
+                    m.act(p, first);
+                    for _ in &rivals {
+                        let q = m.next_actor().expect("a rival owes chips");
+                        let i = rivals.iter().position(|&r| r == q).unwrap();
+                        let fold = folds >> i & 1 == 1;
+                        m.act(q, if fold { Action::Fold } else { Action::Call });
+                        assert!(fold || m.left(q) == 0);
+                    }
+                    assert_eq!(m.next_actor(), None);
+                    m.settle(ranks, &mut Stats::default())
+                });
+                assert_eq!(end[0], end[1], "raise to {to} by seat {p}");
+            }
         }
     }
 
@@ -199,6 +242,9 @@ struct Stats {
     /// although they had the chips.
     closed: u32,
     over_at_start: u32,
+    /// Decisions where only the lack of an opponent able to match forbids a
+    /// raise.
+    pointless: u32,
 }
 
 fn choose(l: &LegalActions, rng: &mut Rng) -> Action {
@@ -284,6 +330,11 @@ fn run(seed: u64, hands: u32, stats: &mut Stats) {
                 s.pot_total()
             );
             assert_rejects_others(&s, &l);
+            if s.stack(p) > l.to_call && !m.rivals(p).is_empty() && !m.can_be_matched(p) {
+                stats.pointless += 1;
+                let ranks = std::array::from_fn(|_| HandRank(rng.range(1, 3)));
+                m.assert_raise_is_pointless(p, &ranks);
+            }
             stats.closed += (l.raise_to.is_none()
                 && m.acted_at[p].is_some()
                 && s.stack(p) > l.to_call
@@ -370,6 +421,7 @@ fn random_playouts_match_the_model() {
             stats.short_raises,
             stats.closed,
             stats.over_at_start,
+            stats.pointless,
         ] {
             assert!(x > 100, "{stats:?}");
         }

@@ -202,7 +202,8 @@ fn all_in_resolves_to_call_or_raise() {
 
 #[test]
 fn main_and_side_pots() {
-    let s = play(table(&[100, 300, 700, 1000]), &[AllIn, AllIn, AllIn, AllIn]);
+    // Seat 3 covers everybody, so it can only call the 700.
+    let s = play(table(&[100, 300, 700, 1000]), &[AllIn, Call, AllIn, AllIn]);
     assert_eq!(s.phase(), Phase::Showdown);
     assert_eq!(s.stack(3), 300);
     assert_eq!(pots(&s), [(400, 0b1111), (600, 0b1110), (800, 0b1100)]);
@@ -319,6 +320,26 @@ fn run_out_after_an_all_in_on_the_flop() {
     let s = play(s, &[RaiseTo(300), Fold]);
     assert_eq!(s.phase(), Phase::Showdown);
     assert_eq!((s.pot_total(), s.stack(1)), (600, 800));
+}
+
+#[test]
+fn no_raise_if_no_opponent_can_bet_more() {
+    // Seat 0 has 80 in total, less than the big blind; seat 1 is all-in with the blind.
+    let s = table(&[80, 100, 1000]);
+    let mut t = s;
+    assert_eq!((s.to_act(), raise(&s)), (Some(2), None));
+    assert_eq!(t.apply(RaiseTo(200)), Err(IllegalAction::RaiseNotAllowed));
+    assert_eq!(t.apply(AllIn), Err(IllegalAction::RaiseNotAllowed));
+    let s = play(s, &[Call, Call]);
+    assert_eq!((s.phase(), s.stack(2)), (Phase::Showdown, 900));
+    assert_eq!(ends(&s, &[3, 2, 1]), [240, 40, 900]);
+
+    // An opponent with exactly the current bet cannot match a raise either, one
+    // chip more is enough. The maximum stays the whole stack.
+    assert_eq!(raise(&table(&[100, 100, 1000])), None);
+    assert_eq!(raise(&table(&[101, 100, 1000])), Some((200, 1000)));
+    // It is enough that one of several opponents can.
+    assert_eq!(raise(&table(&[60, 500, 1000])), Some((200, 1000)));
 }
 
 #[test]

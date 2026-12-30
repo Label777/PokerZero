@@ -23,8 +23,12 @@
 //!   An all-in bet below the big blind counts as short in the same way.
 //! * **Short big blind.** The price to call stays the full big blind. Chips
 //!   nobody matches come back when the hand ends.
-//! * **Fold** is legal only when facing a bet. **Raise** is legal only if some
-//!   other player still in the hand has chips behind.
+//! * **Fold** is legal only when facing a bet.
+//! * **Raise** is legal only if some opponent still in the hand can bet more than
+//!   the current bet, that is `street_bet + stack > current_bet` for an opponent
+//!   who has not folded and is not all-in. Otherwise nobody could match any part
+//!   of the raise and it would be the same as a call. The upper end of the range
+//!   is still the player's whole stack; what nobody matches is returned.
 //! * **Odd chips** of each pot go one at a time to its winners in seat order,
 //!   that is starting from the first winner left of the button.
 //! * **Antes** are posted before blinds and do not count towards the bet to call.
@@ -119,7 +123,8 @@ pub enum IllegalAction {
     NothingToFoldTo,
     CannotCheckFacingBet,
     NothingToCall,
-    /// Betting was not reopened, or no opponent has chips left.
+    /// Betting was not reopened, or no opponent can bet more than the current
+    /// bet.
     RaiseNotAllowed,
     RaiseTooSmall {
         min: Chips,
@@ -439,8 +444,10 @@ impl State {
         let bit = 1u16 << p;
         let reopened =
             self.acted & bit == 0 || self.current_bet - self.seen_bet[p] >= self.last_raise;
-        let raise_to = (max > self.current_bet && reopened && self.active & !bit != 0)
-            .then(|| ((self.current_bet + self.last_raise).min(max), max));
+        let raise_to = (max > self.current_bet
+            && reopened
+            && seats(self.active & !bit).any(|q| self.bet[q] + self.stack[q] > self.current_bet))
+        .then(|| ((self.current_bet + self.last_raise).min(max), max));
         Some(LegalActions { to_call, raise_to })
     }
 
