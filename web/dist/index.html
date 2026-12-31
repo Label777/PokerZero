@@ -2333,6 +2333,7 @@ async function pump(token, instant = false) {
     game.revealed = true;
     game.before = null;
     saveAll();
+    if (app.tab === 'hands' && review.source === 'game') drawList();
   }
   drawGame(true);
 }
@@ -2837,6 +2838,8 @@ function drawMatch(r) {
 
 const review = { source: 'game', record: null, step: 0, drawn: null };
 const currentList = () => (review.source === 'game' ? app.hands : app.matchHands);
+/** Раздачи для списка: текущая появляется, только когда на столе открыты все её карты. */
+const shownList = () => currentList().filter((r) => review.source !== 'game' || game.revealed || !game.hand || handKey(r) !== game.key);
 
 function setSource(source) {
   review.source = source;
@@ -2845,7 +2848,7 @@ function setSource(source) {
 }
 
 function drawList() {
-  const list = currentList();
+  const list = shownList();
   $('copy-all').disabled = !list.length;
   $('hands-hint').textContent = !list.length
     ? (review.source === 'game' ? 'Здесь появятся ваши раздачи. Доиграйте первую на вкладке «Игра».' : 'Здесь появятся последние раздачи матча. Запустите его на вкладке «Матч ботов».')
@@ -2956,7 +2959,7 @@ function probName(name, raiseWord) {
 function bindHands() {
   document.querySelectorAll('input[name="source"]').forEach((i) => { i.onchange = () => setSource(i.value); });
   $('copy-all').onclick = () => {
-    const list = currentList();
+    const list = shownList();
     copyText(recordsToPhhs(list), `Скопировано: ${handsWord(list.length)}`);
   };
 }
