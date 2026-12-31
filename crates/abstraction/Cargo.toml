@@ -1,0 +1,7 @@
+[package]
+name = "pz-abstraction"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+pz-engine = { path = "../engine" }

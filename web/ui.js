@@ -227,6 +227,20 @@ function onOtherTab(e) {
 
 // ---------- Рисование стола (игра и просмотр) ----------
 
+/** Позиция места p: считаем от баттона. Один на один баттон ставит и малый блайнд. */
+function positionOf(p, button, n) {
+  const k = (p - button - 1 + n) % n; // 0: первый после баттона
+  if (n === 2) return k === 0 ? 'BB' : 'BTN/SB';
+  if (k === n - 1) return 'BTN';
+  return ['SB', 'BB', ...['UTG', 'HJ', 'CO'].slice(6 - n)][k];
+}
+const POSITION_NAMES = {
+  BTN: 'баттон', 'BTN/SB': 'баттон и малый блайнд', SB: 'малый блайнд', BB: 'большой блайнд', UTG: 'первая позиция, UTG', HJ: 'хайджек', CO: 'катофф',
+};
+const posNode = (pos) => el('span', { class: 'pos' + (pos.startsWith('BTN') ? ' btn-pos' : ''), title: POSITION_NAMES[pos], role: 'img', 'aria-label': POSITION_NAMES[pos] }, pos);
+/** Имя вместе с позицией: «Тайтовый 1 (CO)». */
+const withPos = (hand, names, p) => `${names[p]} (${positionOf(p, hand.button, hand.n)})`;
+
 const SLOTS = { 2: [0, 3], 6: [0, 1, 2, 3, 4, 5] };
 const ACT_WORDS = { fold: 'пас', check: 'чек', call: 'колл', raise: 'рейз' };
 
@@ -256,11 +270,11 @@ function drawTable(root, view, previous) {
       ? cardNode(cardToText(hand.runout[i]), i >= old ? 'fresh' : '')
       : el('span', { class: 'card slot', 'aria-hidden': 'true' }));
   }
-  const potText = result ? '' : `банк ${chips(hand.committed.reduce((a, b) => a + b, 0))}`;
+  const potText = result ? '' : `Банк ${chips(hand.committed.reduce((a, b) => a + b, 0))}`;
   nodes.push(el('div', { class: 'middle' },
     el('div', { class: 'chalk pot num' }, result ? view.resultText || '\u00a0' : potText),
     el('div', { class: 'board', role: 'group', 'aria-label': 'Общие карты' }, board),
-    el('div', { class: 'chalk blinds' }, `блайнды ${hand.blinds[0]} и ${hand.blinds[1]}`)));
+    el('div', { class: 'chalk blinds' }, `Блайнды ${hand.blinds[0]}/${hand.blinds[1]}`)));
 
   const street = hand.street;
   const lastAct = new Array(n).fill(-1);
@@ -280,7 +294,8 @@ function drawTable(root, view, previous) {
     el('div', { class: 'hole' + (open ? ' open' : '') }, cards),
     el('div', { class: 'plaque' },
       el('div', { class: 'name' }, names[p]),
-      el('div', { class: 'stack num' }, stack === 0 && !result ? 'олл-ин' : chips(stack)),
+      el('div', { class: 'line' }, posNode(positionOf(p, hand.button, n)),
+        el('div', { class: 'stack num' }, stack === 0 && !result ? 'Олл-ин' : chips(stack))),
       p === hand.button ? el('span', { class: 'dealer', title: 'Дилер', role: 'img', 'aria-label': 'Дилер' }, 'D') : null)));
 
     // Меловая пометка: последний ход и ставка на этой улице, а в конце выигрыш.
@@ -290,8 +305,8 @@ function drawTable(root, view, previous) {
       else if (hand.folded[p]) mark = ['пас'];
     } else if (hand.folded[p]) mark = ['пас'];
     else if (lastAct[p] >= 0 || hand.bets[p] > 0) {
-      const word = lastAct[p] >= 0 ? actWord(hand.log, lastAct[p]) : 'блайнд';
-      mark = [el('span', { class: 'w' }, word + ' '), hand.bets[p] > 0 && word !== 'чек' ? el('b', { class: 'num' }, chips(hand.bets[p])) : null];
+      const word = lastAct[p] >= 0 ? actWord(hand.log, lastAct[p]) : '';
+      mark = [word ? el('span', { class: 'w' }, word + ' ') : null, hand.bets[p] > 0 && word !== 'чек' ? el('b', { class: 'num' }, chips(hand.bets[p])) : null];
     }
     if (mark) nodes.push(el('div', { class: `bet chalk b${slot}` }, mark));
   }
@@ -556,9 +571,9 @@ function drawGame(settled = false) {
 
 function winnersLine(hand, names, hero) {
   const w = names.map((_, p) => p).filter((p) => hand.final[p] > hand.stacks[p]);
-  if (w.length > 1) return 'банк делят';
-  if (w[0] === hero) return 'банк ваш';
-  return `банк: ${names[w[0]]}`;
+  if (w.length > 1) return 'Банк делят';
+  if (w[0] === hero) return 'Банк ваш';
+  return `Банк: ${names[w[0]]}`;
 }
 
 function drawPanel(over) {
@@ -580,8 +595,8 @@ function drawPanel(over) {
   else if (mine) {
     const board = hand.board;
     const have = board.length ? `, у вас ${ownHand(evaluate(hand.holes[heroSeat].concat(board)))}` : '';
-    status.textContent = `Ваш ход${have}`;
-  } else if (!hand.over) status.textContent = `Ходит ${game.names[hand.actor]}`;
+    status.textContent = `${positionOf(heroSeat, hand.button, hand.n)}, ваш ход${have}`;
+  } else if (!hand.over) status.textContent = `Ходит ${withPos(hand, game.names, hand.actor)}`;
   else status.textContent = 'Открываем оставшиеся карты';
 
   if (mine) {
@@ -628,7 +643,7 @@ function drawSide(s) {
       street = e.street;
       items.push(el('li', { class: 'street' }, ['До флопа', 'Флоп', 'Тёрн', 'Ривер'][street]));
     }
-    items.push(el('li', { class: 'num' }, `${names[e.seat]}: ${logText(hand.log, i)}`));
+    items.push(el('li', { class: 'num' }, `${withPos(hand, names, e.seat)}: ${logText(hand.log, i)}`));
     const x = game.extras[i];
     if (x && x.error) items.push(el('li', { class: 'bad' }, `Сбой бота: ${x.error}`));
   });
@@ -976,7 +991,7 @@ function drawList() {
     },
     el('span', { class: 'cards' }, cardsFromText(r.holes[hero]).map((c) => cardNode(cardToText(c), 'row'))),
     el('span', { class: 'what num' }, `№ ${r.id}${r.hero === null ? ', ' + r.names[hero] : ''}`, el('br'),
-      r.names.length === 2 ? 'один на один, ' : 'шесть мест, ', how,
+      `${positionOf(hero, hand.button, hand.n)}, `, r.names.length === 2 ? 'один на один, ' : 'шесть мест, ', how,
       errors ? el('span', { class: 'err' }, `, сбоев бота: ${errors}`) : null),
     el('span', { class: 'res num' }, `${signed(inBb(net))} bb`)));
   }));
@@ -1043,7 +1058,7 @@ function setStep(step) {
       el('p', { class: 'hint' }, 'Открыты карты всех игроков. Во время раздачи боты их не видели.'));
   } else {
     const act = r.acts[k - 1];
-    parts.push(el('strong', { class: 'num' }, `${r.names[last.seat]}: ${logText(hand.log, k - 1)}`));
+    parts.push(el('strong', { class: 'num' }, `${withPos(hand, r.names, last.seat)}: ${logText(hand.log, k - 1)}`));
     if (act.e) parts.push(el('p', { style: 'color:#9c1624;font-weight:600' }, `Сбой бота: ${act.e}`));
     if (act.n) parts.push(el('p', {}, act.n));
     if (Array.isArray(act.p)) {

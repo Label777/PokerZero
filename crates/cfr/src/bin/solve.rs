@@ -3,17 +3,19 @@
 use pz_cfr::cfr::{CfrSolver, Weighting};
 use pz_cfr::game::Game;
 use pz_cfr::games::{Kuhn, Leduc};
-use pz_cfr::mccfr::{Mccfr, Pruning};
+use pz_cfr::mccfr::{Mccfr, Pruning, Scale};
 use pz_cfr::tree::Tree;
 use std::time::{Duration, Instant};
 
 const USAGE: &str = "\
-solve --game <kuhn|kuhn3|leduc|leduc-iso> --algo <cfr|linear|mccfr|mccfr-p> [параметры]
+solve --game <kuhn|kuhn3|leduc|leduc-iso|leduc-big> --algo <cfr|linear|mccfr|mccfr-p> [параметры]
 
   --iters N            итераций (по умолчанию 10000)
   --seed S             seed для MCCFR (по умолчанию 1)
-  --prune-threshold X  порог отсечения R/t, анте (по умолчанию -300), граница = X*310/300
-  --prune-floor X      нижняя граница R/t отдельно (указывать после --prune-threshold)
+  --nodes N            для MCCFR вместо --iters: остановиться после N узлов
+  --prune-scale S      avg: порог на среднее сожаление (по умолчанию); const: на R/t, как в Pluribus
+  --prune-threshold X  порог в долях размаха выигрышей (по умолчанию -0.03), граница = X*310/300
+  --prune-floor X      нижняя граница отдельно (указывать после --prune-threshold), можно -inf
   --prune-prob P       доля обходов с отсечением (по умолчанию 0.95)
   --prune-start N      итераций до начала отсечения (по умолчанию 1000)
   --strategy           напечатать среднюю стратегию
@@ -24,6 +26,7 @@ struct Args {
     game: String,
     algo: String,
     iters: u64,
+    nodes: Option<u64>,
     seed: u64,
     pruning: Pruning,
     strategy: bool,
@@ -34,6 +37,7 @@ fn parse() -> Result<Args, String> {
         game: String::new(),
         algo: String::new(),
         iters: 10_000,
+        nodes: None,
         seed: 1,
         pruning: Pruning::default(),
         strategy: false,
@@ -54,6 +58,14 @@ fn parse() -> Result<Args, String> {
             "--game" => a.game = v,
             "--algo" => a.algo = v,
             "--iters" => a.iters = v.replace('_', "").parse().map_err(bad)?,
+            "--nodes" => a.nodes = Some(v.replace('_', "").parse().map_err(bad)?),
+            "--prune-scale" => {
+                a.pruning.scale = match v.as_str() {
+                    "avg" => Scale::Average,
+                    "const" => Scale::Constant,
+                    _ => return Err(format!("неверное значение {flag}: {v}")),
+                }
+            }
             "--seed" => a.seed = v.parse().map_err(bad)?,
             "--prune-start" => a.pruning.start = v.parse().map_err(bad)?,
             "--prune-threshold" | "--prune-floor" | "--prune-prob" => {
@@ -61,8 +73,8 @@ fn parse() -> Result<Args, String> {
                     .parse()
                     .map_err(|_| format!("неверное значение {flag}: {v}"))?;
                 if flag == "--prune-prob" {
-                    if !(0.0..=1.0).contains(&x) {
-                        return Err("--prune-prob должно быть от 0 до 1".into());
+                    if !(0.0..1.0).contains(&x) {
+                        return Err("--prune-prob должно быть от 0 до 1, не включая 1".into());
                     }
                     a.pruning.probability = x;
                 } else if x.is_nan() || x >= 0.0 {
@@ -80,8 +92,14 @@ fn parse() -> Result<Args, String> {
     if a.pruning.floor > a.pruning.threshold {
         return Err("граница выше порога: отсечение никогда не сработает".into());
     }
-    if a.iters == 0 {
-        return Err("--iters должно быть больше нуля".into());
+    if a.pruning.scale == Scale::Average && a.pruning.threshold <= -1.0 {
+        return Err("при --prune-scale avg порог должен быть больше -1 (доля размаха): ниже него сожаление не опускается, и отсечения не будет".into());
+    }
+    if a.iters == 0 || a.nodes == Some(0) {
+        return Err("--iters и --nodes должны быть больше нуля".into());
+    }
+    if a.nodes.is_some() && !a.algo.starts_with("mccfr") {
+        return Err("--nodes работает только с mccfr и mccfr-p".into());
     }
     Ok(a)
 }
@@ -155,20 +173,36 @@ fn solve<G: Game>(game: &G, args: &Args) -> Result<(), String> {
         "mccfr" | "mccfr-p" => {
             let pruning = (args.algo == "mccfr-p").then_some(args.pruning);
             let mut solver = Mccfr::new(game, pruning, args.seed);
-            for p in points {
+            for p in args.nodes.map_or(points, checkpoints) {
                 let start = Instant::now();
-                solver.run(p - solver.iterations());
+                if args.nodes.is_some() {
+                    // Перебор бюджета не больше 100 итераций.
+                    while solver.stats.nodes < p {
+                        solver.run(100);
+                    }
+                } else {
+                    solver.run(p - solver.iterations());
+                }
                 time += start.elapsed();
-                row(p, time, solver.stats.nodes, &solver.average_strategy(&tree));
+                row(
+                    solver.iterations(),
+                    time,
+                    solver.stats.nodes,
+                    &solver.average_strategy(&tree),
+                );
             }
             println!("встречено инфосетов: {}", solver.num_infosets());
             if let Some(p) = pruning {
                 println!(
-                    "отсечение: порог {}, граница {:.3}, пропущено действий {}, минимум R/t {:.3}",
+                    "отсечение ({:?}, доли размаха {} анте): порог {}, граница {:.5}, минимум {:.5}; пропущено действий {}, обходов с отсечением {} из {}",
+                    p.scale,
+                    game.payoff_range(),
                     p.threshold,
                     p.floor,
+                    solver.min_regret(p.scale),
                     solver.stats.pruned,
-                    solver.min_regret()
+                    solver.stats.pruning_passes,
+                    solver.stats.passes
                 );
             }
             solver.average_strategy(&tree)
@@ -199,6 +233,7 @@ fn main() {
         "kuhn" => solve(&Kuhn::new(2), &a),
         "kuhn3" => solve(&Kuhn::new(3), &a),
         "leduc" => solve(&Leduc::new(), &a),
+        "leduc-big" => solve(&Leduc::big_first_bet(), &a),
         "leduc-iso" => solve(&Leduc::suit_isomorphic(), &a),
         other => Err(format!("неизвестная игра '{other}'")),
     });

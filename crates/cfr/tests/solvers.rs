@@ -3,7 +3,7 @@
 use pz_cfr::cfr::{CfrSolver, Weighting};
 use pz_cfr::game::Game;
 use pz_cfr::games::{Kuhn, Leduc};
-use pz_cfr::mccfr::{Mccfr, Pruning};
+use pz_cfr::mccfr::{Mccfr, Pruning, Scale};
 use pz_cfr::tree::Tree;
 
 fn close(a: f64, b: f64, eps: f64) {
@@ -114,8 +114,9 @@ fn leduc_mccfr_declines() {
     let tree = Tree::build(&game);
     // Порог мельче обычного, чтобы отсечение заметно работало на коротком прогоне.
     let eager = Pruning {
-        threshold: -30.0,
-        floor: -31.0,
+        scale: Scale::Constant,
+        threshold: -30.0 / 26.0,
+        floor: -31.0 / 26.0,
         ..Pruning::default()
     };
     for pruning in [None, Some(eager)] {
@@ -132,7 +133,7 @@ fn leduc_mccfr_declines() {
         assert!(expl[2] < 0.1, "{expl:?}");
         if let Some(p) = pruning {
             assert!(solver.stats.pruned > 0);
-            assert!(solver.min_regret() >= p.floor - 1e-9);
+            assert!(solver.min_regret(p.scale) >= p.floor - 1e-9);
         }
     }
 }
@@ -187,8 +188,9 @@ fn check_average_weights<G: Game>(game: &G, pruning: Option<Pruning>, cards: f64
 #[test]
 fn average_weights_do_not_depend_on_others() {
     let eager = Pruning {
-        threshold: -30.0,
-        floor: -31.0,
+        scale: Scale::Constant,
+        threshold: -30.0 / 26.0,
+        floor: -31.0 / 26.0,
         ..Pruning::default()
     };
     let first3 = [":", ":p", ":b", ":pp", ":pb", ":bp", ":bb"];

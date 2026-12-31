@@ -10,12 +10,13 @@ const FOLD: u8 = 0;
 const CALL: u8 = 1; // чек или колл
 const RAISE: u8 = 2; // ставка или рейз
 const NO_BOARD: u8 = 6;
-const BET: [u8; 2] = [2, 4];
 const MAX_RAISES: u8 = 2;
 
 #[derive(Clone, Debug)]
 pub struct Leduc {
     suits_visible: bool,
+    /// Размер ставки в каждом круге.
+    bet: [u8; 2],
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -41,6 +42,7 @@ impl Leduc {
     pub fn new() -> Self {
         Leduc {
             suits_visible: true,
+            bet: [2, 4],
         }
     }
 
@@ -48,6 +50,16 @@ impl Leduc {
     pub fn suit_isomorphic() -> Self {
         Leduc {
             suits_visible: false,
+            bet: [2, 4],
+        }
+    }
+
+    /// Не стандартный Leduc: ставка 10 в первом круге. Плохие коллы и рейзы там
+    /// не завершают раздачу, поэтому отсечению есть что пропускать.
+    pub fn big_first_bet() -> Self {
+        Leduc {
+            suits_visible: true,
+            bet: [10, 4],
         }
     }
 
@@ -129,7 +141,7 @@ impl Game for Leduc {
             }
             _ => {
                 debug_assert_eq!(code, RAISE);
-                n.paid[me] = s.paid[1 - me] + BET[s.round as usize];
+                n.paid[me] = s.paid[1 - me] + self.bet[s.round as usize];
                 n.raises += 1;
             }
         }
@@ -198,6 +210,12 @@ impl Game for Leduc {
             Some(w) if w == player => s.paid[1 - player] as f64,
             Some(_) => -(s.paid[player] as f64),
         }
+    }
+
+    /// Наибольший взнос: анте и по две ставки в круге (в обычном Leduc 13), в
+    /// обе стороны.
+    fn payoff_range(&self) -> f64 {
+        2.0 * (1.0 + (MAX_RAISES * (self.bet[0] + self.bet[1])) as f64)
     }
 
     fn is_last_round(&self, s: &State) -> bool {

@@ -129,6 +129,11 @@ impl Game for Kuhn {
         }
     }
 
+    /// Проигрыш до 2, выигрыш до 2 с каждого соперника.
+    fn payoff_range(&self) -> f64 {
+        2.0 * self.n as f64
+    }
+
     /// Круг один, он же последний: по правилу Pluribus отсечения в Куне нет.
     fn is_last_round(&self, _: &State) -> bool {
         true

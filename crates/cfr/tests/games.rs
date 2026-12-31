@@ -364,3 +364,76 @@ fn leduc_card_dependent_strategy_matches_reference() {
         1e-10,
     );
 }
+
+/// Последний круг Leduc: ровно узлы игроков с открытой общей картой.
+#[test]
+fn leduc_last_round_is_the_one_with_a_board_card() {
+    fn walk(game: &Leduc, s: &<Leduc as Game>::State, count: &mut [usize; 2]) {
+        match game.turn(s) {
+            Turn::Terminal => {}
+            Turn::Chance => {
+                (0..game.num_outcomes(s)).for_each(|i| walk(game, &game.outcome(s, i).1, count))
+            }
+            Turn::Player(_) => {
+                let board = game.describe(game.key(s)).contains('|');
+                assert_eq!(game.is_last_round(s), board);
+                count[usize::from(board)] += 1;
+                (0..game.num_actions(s)).for_each(|a| walk(game, &game.apply(s, a), count));
+            }
+        }
+    }
+    let game = Leduc::new();
+    let mut count = [0; 2];
+    walk(&game, &game.root(), &mut count);
+    // 30 раздач: 6 узлов до общей карты; 5 продолжений, 4 карты, 6 узлов после.
+    assert_eq!(count, [30 * 6, 30 * 5 * 4 * 6]);
+}
+
+/// Размах выигрышей совпадает с настоящим.
+#[test]
+fn payoff_range_is_exact() {
+    fn extremes<G: Game>(game: &G, s: &G::State, out: &mut [(f64, f64)]) {
+        match game.turn(s) {
+            Turn::Terminal => {
+                for (p, (lo, hi)) in out.iter_mut().enumerate() {
+                    let u = game.utility(s, p);
+                    *lo = lo.min(u);
+                    *hi = hi.max(u);
+                }
+            }
+            Turn::Chance => {
+                (0..game.num_outcomes(s)).for_each(|i| extremes(game, &game.outcome(s, i).1, out))
+            }
+            Turn::Player(_) => {
+                (0..game.num_actions(s)).for_each(|a| extremes(game, &game.apply(s, a), out))
+            }
+        }
+    }
+    fn check<G: Game>(game: &G) {
+        let mut out = vec![(0.0, 0.0); game.num_players()];
+        extremes(game, &game.root(), &mut out);
+        let range = out.iter().map(|(lo, hi)| hi - lo).fold(0.0, f64::max);
+        assert_eq!(game.payoff_range(), range);
+    }
+    check(&Kuhn::new(2));
+    check(&Kuhn::new(3));
+    check(&Leduc::new());
+    check(&Leduc::big_first_bet());
+}
+
+/// Выплаты leduc-big: первый круг по 10, второй по 4.
+#[test]
+fn leduc_big_payoffs() {
+    let g = Leduc::big_first_bet();
+    let deal = g.outcome(&g.root(), 0).1;
+    assert_eq!(play(&g, deal, &[1, 0]), 1.0); // ставка, фолд
+    assert_eq!(play(&g, deal, &[1, 2, 0]), -11.0); // ставка, рейз, фолд
+    let call = |s, moves: &[usize]| moves.iter().fold(s, |s, &a| g.apply(&s, a));
+    let one = g.outcome(&call(deal, &[1, 1]), 0).1; // по одной ставке: 1 + 10
+    assert_eq!(play(&g, one, &[1, 0]), 11.0);
+    assert_eq!(play(&g, one, &[1, 2, 0]), -15.0); // 11 + 4
+    let two = g.outcome(&call(deal, &[1, 2, 1]), 0).1; // по две: 1 + 20
+    assert_eq!(play(&g, two, &[1, 2, 0]), -25.0);
+    assert_eq!(play(&g, two, &[1, 2, 1]).abs() % 29.0, 0.0); // вскрытие: ±29 или делёж
+    assert_eq!(g.payoff_range(), 58.0);
+}
