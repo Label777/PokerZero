@@ -1,0 +1,9 @@
+[package]
+name = "pz-holdem"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+pz-engine = { path = "../engine" }
+pz-abstraction = { path = "../abstraction" }
+pz-cfr = { path = "../cfr" }
