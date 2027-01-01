@@ -730,4 +730,81 @@ mod tests {
         let total: f64 = deep.iter().map(|k| solver.average_weight(k)).sum();
         assert_eq!(total, 20.0);
     }
+
+    /// Проход средней стратегии (нужен для 3+ игроков): вклад в инфосет игрока
+    /// равен t · P(карты) · его собственная вероятность дойти до инфосета. Ходы
+    /// соперников на вес не влияют. Сожаления заморожены, ожидание считается
+    /// точным перебором дерева и сравнивается с 100 000 проходов.
+    #[test]
+    fn average_pass_weights_by_own_reach() {
+        use crate::games::Kuhn;
+        type K = <Kuhn as Game>::Key;
+        let game = Kuhn::new(3);
+        let mut solver = Mccfr::new(&game, None, 7);
+        solver.t = 10;
+        // Первый ход игрока 0: пас 0.25, ставка 0.75. Остальные инфосеты равномерны.
+        let root = game.root();
+        for deal in 0..game.num_outcomes(&root) {
+            let (_, at) = solver.slot(&game.outcome(&root, deal).1, 2);
+            solver.regrets[at..at + 2].copy_from_slice(&[1.0, 3.0]);
+        }
+        let passes = 100_000;
+        for _ in 0..passes {
+            solver.update_average(&root, 0);
+        }
+
+        fn expect(
+            m: &Mccfr<'_, Kuhn>,
+            s: &<Kuhn as Game>::State,
+            reach: f64,
+            out: &mut HashMap<K, f64>,
+        ) {
+            let game = m.game;
+            match game.turn(s) {
+                Turn::Terminal => {}
+                Turn::Chance => {
+                    for i in 0..game.num_outcomes(s) {
+                        let (p, next) = game.outcome(s, i);
+                        expect(m, &next, reach * p, out);
+                    }
+                }
+                Turn::Player(p) => {
+                    let n = game.num_actions(s);
+                    let mut sigma = [0.0; MAX_ACTIONS];
+                    match m.index.get(&game.key(s)) {
+                        Some(&i) => {
+                            let at = m.slots[i as usize].offset as usize;
+                            regret_matching(&m.regrets[at..at + n], &mut sigma[..n]);
+                        }
+                        None => sigma[..n].fill(1.0 / n as f64),
+                    }
+                    if p == 0 {
+                        *out.entry(game.key(s)).or_default() += m.t as f64 * reach;
+                    }
+                    for (a, &prob) in sigma[..n].iter().enumerate() {
+                        let own = if p == 0 { prob } else { 1.0 };
+                        expect(m, &game.apply(s, a), reach * own, out);
+                    }
+                }
+            }
+        }
+        let mut expected = HashMap::new();
+        expect(&solver, &root, 1.0, &mut expected);
+        // 4 карты игрока 0 · (первый ход + 3 продолжения после паса).
+        assert_eq!(expected.len(), 16);
+        let mut deep = 0;
+        for (key, want) in &expected {
+            let got = solver.average_weight(key) / passes as f64;
+            let name = game.describe(*key);
+            assert!(
+                (got / want - 1.0).abs() < 0.05,
+                "{name}: {got} вместо {want}"
+            );
+            if *want < 1.0 {
+                deep += 1;
+            }
+        }
+        // Глубокие инфосеты: 10 · 1/4 · 0.25 = 0.625 за проход.
+        assert_eq!(deep, 12);
+    }
 }
