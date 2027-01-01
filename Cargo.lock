@@ -10,6 +10,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "pz-betting"
+version = "0.1.0"
+dependencies = [
+ "pz-engine",
+]
+
+[[package]]
 name = "pz-cfr"
 version = "0.1.0"
 
